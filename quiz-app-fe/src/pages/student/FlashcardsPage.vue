@@ -11,11 +11,11 @@
           <History class="mr-2 h-5 w-5" />
           {{ $t('history.open') }}
         </Button>
-        <Button v-if="!authStore.isStudent" variant="outline" @click="showImportModal = true">
+        <Button variant="outline" data-test="flashcard-import" @click="showImportModal = true">
           <Upload class="mr-2 h-5 w-5" />
           {{ $t('flashcards.import') }}
         </Button>
-        <Button v-if="!authStore.isStudent" @click="openCreateDeck">
+        <Button data-test="flashcard-create" @click="openCreateDeck">
           <Plus class="mr-2 h-5 w-5" />
           {{ $t('flashcards.createDeck') }}
         </Button>
@@ -190,6 +190,14 @@
                   {{ $t('flashcards.deck.duplicate') }}
                 </button>
                 <button
+                  class="hover:bg-secondary text-foreground flex w-full items-center gap-3 px-4 py-2 text-sm transition-colors"
+                  data-test="deck-export"
+                  @click.stop="exportDeckCsv(deck)"
+                >
+                  <Download class="h-4 w-4" />
+                  {{ $t('flashcards.deckPage.export') }}
+                </button>
+                <button
                   v-if="isOwner(deck)"
                   class="hover:bg-destructive/10 text-destructive flex w-full items-center gap-3 px-4 py-2 text-sm transition-colors"
                   @click.stop="confirmDeleteDeck(deck)"
@@ -219,9 +227,9 @@
             </div>
 
             <!-- Visibility -->
-            <div class="text-muted-foreground flex items-center gap-1.5 text-sm">
+            <div class="text-muted-foreground flex items-center gap-1.5 text-sm" data-test="deck-visibility">
               <Globe class="h-3.5 w-3.5" />
-              {{ deck.is_public ? 'Public' : 'Private' }}
+              {{ visibilityLabel(deck) }}
             </div>
           </div>
 
@@ -268,7 +276,7 @@
             <div class="flex flex-wrap items-center gap-3">
               <span class="text-muted-foreground text-sm">{{ deck.cards.length }} {{ $t('flashcards.deck.cards') }}</span>
               <span class="text-muted-foreground text-sm">{{ isOwner(deck) ? $t('flashcards.deck.you') : (deck.owner_name || $t('flashcards.deck.shared')) }}</span>
-              <span class="text-muted-foreground text-sm">{{ deck.is_public ? 'Public' : 'Private' }}</span>
+              <span class="text-muted-foreground text-sm" data-test="deck-visibility">{{ visibilityLabel(deck) }}</span>
             </div>
           </div>
 
@@ -277,6 +285,15 @@
               <Play class="mr-2 h-4 w-4" />
               {{ $t('flashcards.deck.study') }}
             </Button>
+            <button
+              class="hover:bg-secondary rounded-lg p-2 transition-colors"
+              :title="$t('flashcards.deckPage.export')"
+              :aria-label="$t('flashcards.deckPage.export')"
+              data-test="deck-export"
+              @click.stop="exportDeckCsv(deck)"
+            >
+              <Download class="text-muted-foreground h-5 w-5" />
+            </button>
             <button
               class="hover:bg-secondary rounded-lg p-2 transition-colors"
               @click.stop="toggleDeckMenu(deck.id)"
@@ -450,6 +467,12 @@
                 </p>
                 <p class="text-muted-foreground text-sm">{{ $t('flashcards.importModal.supportedFormats') }}</p>
               </div>
+              <button
+                type="button"
+                class="text-primary hover:text-primary/80 text-sm font-medium"
+                data-test="import-template"
+                @click="downloadTextFile('flashcards-template.csv', cardsCsvTemplate())"
+              >{{ $t('flashcards.importModal.template') }}</button>
 
               <!-- Selected File -->
               <div v-if="importFile" class="bg-secondary flex items-center gap-3 rounded-xl p-4">
@@ -477,6 +500,15 @@
                     class="bg-secondary text-foreground placeholder:text-muted-foreground h-12 w-full rounded-xl border-0 px-4 text-base focus:outline-none focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
+
+                <!-- Who can study the new deck -->
+                <label class="flex cursor-pointer items-start gap-2.5">
+                  <input v-model="importPublic" type="checkbox" class="accent-primary mt-0.5 h-4 w-4 rounded" data-test="import-public" />
+                  <span class="text-foreground text-sm">
+                    {{ $t('flashcards.modal.sharePublic') }}
+                    <span class="text-muted-foreground block text-xs">{{ importPublic ? $t('flashcards.importModal.publicHint') : $t('flashcards.importModal.privateHint') }}</span>
+                  </span>
+                </label>
 
                 <div class="bg-secondary/50 rounded-xl p-4">
                   <p class="text-muted-foreground mb-2 text-sm">{{ $t('flashcards.importModal.expectedFormat') }}</p>
@@ -617,6 +649,7 @@ import { useRouter } from 'vue-router'
 import {
   Plus,
   Upload,
+  Download,
   Search,
   Layers,
   CreditCard,
@@ -648,7 +681,7 @@ import { useAuthStore } from '@/stores/auth.store'
 import { api, ApiError } from '@/utils/api'
 import { useToast } from '@/composables/useToast'
 import { useI18n } from 'vue-i18n'
-import { isCsvFile, parseCardsCsv } from '@/utils/csv'
+import { MAX_CSV_CARDS, cardsCsvTemplate, downloadCardsCsv, downloadTextFile, isCsvFile, readCardsCsv } from '@/utils/csv'
 import type { FlashcardDeckData as Deck, VocabSetData } from '@/types/content'
 
 const router = useRouter()
@@ -673,6 +706,9 @@ const isDragging = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const importFile = ref<File | null>(null)
 const importDeckName = ref('')
+// Same default as "Create deck": a shared deck is the point of the library; untick to keep it for yourself.
+const importPublic = ref(true)
+const CSV_ERROR_KEY = { type: 'onlyCsv', empty: 'noRows', tooMany: 'tooMany' } as const
 
 // Categories
 const categories = [
@@ -750,16 +786,30 @@ const filteredDecks = computed(() => {
 //  - "Your decks"       → whatever the current user made (any role)
 //  - "From teachers"    → OTHER teachers' decks + teacher vocab sets
 //  - "Student community"→ OTHER students' decks (for everyone to study)
+//  - "Your classes"     → decks a teacher made for a class the student joined (private to that class)
 const ROLE_TEACHER = 2
 const isMine = (d: Deck) => d.owner_id === authStore.user?.id
+const inClass = (d: Deck) => d.class_id != null
 const myDecks = computed(() => filteredDecks.value.filter(isMine))
-const teacherDecks = computed(() => filteredDecks.value.filter(d => !isMine(d) && d.owner_role === ROLE_TEACHER))
-const communityDecks = computed(() => filteredDecks.value.filter(d => !isMine(d) && d.owner_role !== ROLE_TEACHER))
+const classDecks = computed(() => filteredDecks.value.filter(d => !isMine(d) && inClass(d)))
+const teacherDecks = computed(() => filteredDecks.value.filter(d => !isMine(d) && !inClass(d) && d.owner_role === ROLE_TEACHER))
+const communityDecks = computed(() => filteredDecks.value.filter(d => !isMine(d) && !inClass(d) && d.owner_role !== ROLE_TEACHER))
+
+/** Who can study the deck: everyone, only its owner, or only the class it was made for. */
+const visibilityLabel = (d: Deck) =>
+  inClass(d) ? t('flashcards.deckPage.classOnly') : d.is_public ? t('flashcards.deckPage.public') : t('flashcards.deckPage.private')
+
+const exportDeckCsv = (deck: Deck) => {
+  activeDeckMenu.value = null
+  downloadCardsCsv(deck.title, deck.cards)
+}
 
 const deckSections = computed(() => {
-  const s: { key: 'mine' | 'teacher' | 'community'; titleKey: string; icon: Component; decks: Deck[]; total: number }[] = []
+  const s: { key: 'mine' | 'class' | 'teacher' | 'community'; titleKey: string; icon: Component; decks: Deck[]; total: number }[] = []
   if (myDecks.value.length)
     s.push({ key: 'mine', titleKey: 'flashcards.yourDecks', icon: Layers, decks: myDecks.value, total: myDecks.value.length })
+  if (classDecks.value.length)
+    s.push({ key: 'class', titleKey: 'flashcards.classDecks', icon: Users, decks: classDecks.value, total: classDecks.value.length })
   if (teacherSets.value.length || teacherDecks.value.length)
     s.push({ key: 'teacher', titleKey: 'flashcards.teacherDecks', icon: GraduationCap, decks: teacherDecks.value, total: teacherSets.value.length + teacherDecks.value.length })
   if (communityDecks.value.length)
@@ -947,14 +997,15 @@ const formatFileSize = (bytes: number): string => {
 const importCards = async () => {
   const file = importFile.value
   if (!file) return
-  if (!isCsvFile(file)) return toast.error(t('flashcards.importModal.onlyCsv'))
-  const cards = parseCardsCsv(await file.text())
-  if (!cards.length) return toast.error(t('flashcards.importModal.noRows'))
+  const read = await readCardsCsv(file)
+  if ('error' in read) return toast.error(t(`flashcards.importModal.${CSV_ERROR_KEY[read.error]}`, { max: MAX_CSV_CARDS }))
+  const { cards } = read
   try {
     const deck = await api.createFlashcardDeck({
       title: importDeckName.value || file.name.replace(/\.[^/.]+$/, ''),
       description: '',
       category: 'General',
+      is_public: importPublic.value,
       cards,
     })
     showImportModal.value = false

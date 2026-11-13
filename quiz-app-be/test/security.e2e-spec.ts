@@ -1238,4 +1238,128 @@ describe('Security (e2e): auth, RBAC & class isolation', () => {
       ]); // user_profiles.target_band is gone
     });
   });
+
+  describe('Flashcard library: public decks for everyone, private decks, class decks', () => {
+    const create = (token: string, body: object) =>
+      request(http).post('/api/v1/flashcard-decks').set(auth(token)).send(body);
+    const ids = async (token: string) =>
+      (
+        await request(http)
+          .get('/api/v1/flashcard-decks')
+          .set(auth(token))
+          .expect(200)
+      ).body.data.map((d: any) => d.id);
+    let studentPublic = 0;
+    let studentPrivate = 0;
+    let teacherPublic = 0;
+
+    it('a student can share a deck: every other student sees and can open it', async () => {
+      const res = await create(studentInToken, {
+        title: 'Shared by a student',
+        is_public: true,
+        cards: [{ term: 'apple', definition: 'quả táo' }],
+      }).expect(201);
+      studentPublic = res.body.data.id;
+      expect(res.body.data.is_public).toBe(true);
+      expect(res.body.data.class_id).toBeNull();
+
+      expect(await ids(studentOutToken)).toContain(studentPublic);
+      await request(http)
+        .get(`/api/v1/flashcard-decks/${studentPublic}`)
+        .set(auth(studentOutToken))
+        .expect(200);
+      expect(await ids(teacherToken)).toContain(studentPublic);
+    });
+
+    it('a private deck is seen by its owner only', async () => {
+      const res = await create(studentInToken, {
+        title: 'Only mine',
+        is_public: false,
+        cards: [{ term: 'secret', definition: 'bí mật' }],
+      }).expect(201);
+      studentPrivate = res.body.data.id;
+      expect(await ids(studentInToken)).toContain(studentPrivate);
+      expect(await ids(studentOutToken)).not.toContain(studentPrivate);
+      await request(http)
+        .get(`/api/v1/flashcard-decks/${studentPrivate}`)
+        .set(auth(studentOutToken))
+        .expect(403);
+    });
+
+    it('a teacher can publish a deck for all students (not tied to a class), and switch it to private', async () => {
+      const res = await create(teacherToken, {
+        title: 'Teacher public deck',
+        is_public: true,
+        cards: [
+          { term: 'ticket', definition: 'vé', example: 'A ticket, please.' },
+        ],
+      }).expect(201);
+      teacherPublic = res.body.data.id;
+      expect(res.body.data.class_id).toBeNull();
+      expect(await ids(studentOutToken)).toContain(teacherPublic);
+
+      await request(http)
+        .put(`/api/v1/flashcard-decks/${teacherPublic}`)
+        .set(auth(teacherToken))
+        .send({ is_public: false })
+        .expect(200);
+      expect(await ids(studentOutToken)).not.toContain(teacherPublic);
+    });
+
+    it('only the owner can change or delete a shared deck', async () => {
+      await request(http)
+        .put(`/api/v1/flashcard-decks/${studentPublic}`)
+        .set(auth(studentOutToken))
+        .send({ title: 'hijacked' })
+        .expect(403);
+      await request(http)
+        .delete(`/api/v1/flashcard-decks/${studentPublic}`)
+        .set(auth(studentOutToken))
+        .expect(403);
+    });
+
+    it('a deck made for a class is never public, even when asked to be', async () => {
+      const res = await create(teacherToken, {
+        title: 'Class only',
+        class_id: classId,
+        is_public: true,
+        cards: [{ term: 'x', definition: 'y' }],
+      }).expect(201);
+      expect(res.body.data.is_public).toBe(false);
+      expect(await ids(studentOutToken)).not.toContain(res.body.data.id);
+    });
+
+    it('refuses what a CSV file must not be able to put into a public deck (400)', async () => {
+      const bad = (cards: object[]) =>
+        create(studentInToken, { title: 'Bad', cards }).expect(400);
+      await bad([{ term: 'a', definition: 'b', image: 'javascript:alert(1)' }]);
+      await bad([{ term: 'a', definition: 'b', audio: 'file:///etc/passwd' }]);
+      await bad([{ term: '', definition: 'b' }]);
+      await bad([{ term: 'x'.repeat(301), definition: 'b' }]);
+      await bad([{ term: 'a', definition: 'b', isFavorite: true }]);
+      await bad(
+        Array.from({ length: 2001 }, () => ({ term: 'a', definition: 'b' })),
+      );
+      // a full-size CSV is fine
+      await create(studentInToken, {
+        title: 'Big',
+        is_public: false,
+        cards: Array.from({ length: 2000 }, (_, i) => ({
+          term: `w${i}`,
+          definition: 'm',
+        })),
+      }).expect(201);
+    });
+
+    it('is stored in the database', async () => {
+      const rows = await dataSource.query<
+        { is_public: boolean; owner_id: number; class_id: number | null }[]
+      >(
+        'SELECT is_public, owner_id, class_id FROM flashcard_decks WHERE id = ANY($1::int[]) ORDER BY id',
+        [[studentPublic, studentPrivate]],
+      );
+      expect(rows.map((r) => r.is_public)).toEqual([true, false]);
+      expect(rows.every((r) => r.class_id === null)).toBe(true);
+    });
+  });
 });

@@ -47,6 +47,14 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c.trim()))
 }
 
+/** The most cards one deck (and so one CSV file) may hold; the server enforces the same limit. */
+export const MAX_CSV_CARDS = 2000
+
+// Pictures and sounds must be web links (or embedded data); a bare file name from a spreadsheet cannot be shown.
+const IMAGE_SOURCE = /^(https?:\/\/\S+|data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+)$/i
+const AUDIO_SOURCE = /^(https?:\/\/\S+|data:audio\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+)$/i
+const onlyIf = (re: RegExp, value?: string) => (value && re.test(value) ? value : undefined)
+
 /** Cards from a CSV file; a header row (Term/Thuật ngữ/术语…) and rows without a term are skipped. */
 export function parseCardsCsv(text: string): CsvCard[] {
   const rows = parseCsv(text)
@@ -56,8 +64,46 @@ export function parseCardsCsv(text: string): CsvCard[] {
     .filter((r) => r[0])
     .map(([term, definition = '', example, image, audio]) => ({
       term: term!, definition,
-      example: example || undefined, image: image || undefined, audio: audio || undefined,
+      example: example || undefined, image: onlyIf(IMAGE_SOURCE, image), audio: onlyIf(AUDIO_SOURCE, audio),
     }))
+}
+
+export type CsvReadError = 'type' | 'empty' | 'tooMany'
+
+/** Read a picked file into cards, or say why it cannot be used (not a CSV, no rows, more than the limit). */
+export async function readCardsCsv(file: File): Promise<{ cards: CsvCard[] } | { error: CsvReadError }> {
+  if (!isCsvFile(file)) return { error: 'type' }
+  const cards = parseCardsCsv(await file.text())
+  if (!cards.length) return { error: 'empty' }
+  if (cards.length > MAX_CSV_CARDS) return { error: 'tooMany' }
+  return { cards }
+}
+
+/** Save text as a file in the browser. */
+export function downloadTextFile(filename: string, text: string, type = 'text/csv;charset=utf-8'): void {
+  const url = URL.createObjectURL(new Blob([text], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+/** A file name taken from a deck title (no characters a file system dislikes). */
+export const csvFileName = (title: string, fallback = 'deck') =>
+  `${(title || fallback).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || fallback}.csv`
+
+/** Download the cards of a deck as CSV (Term, Definition, Example, Image, Audio). */
+export function downloadCardsCsv(title: string, cards: CsvCard[]): void {
+  downloadTextFile(csvFileName(title), cardsToCsv(cards))
+}
+
+/** A small example file to fill in (with a BOM so Excel keeps the text intact). */
+export function cardsCsvTemplate(): string {
+  return cardsToCsv([
+    { term: 'apple', definition: 'quả táo', example: 'I eat an apple every day.' },
+    { term: 'book', definition: 'quyển sách', example: 'She is reading a book.' },
+  ])
 }
 
 /** CSV text (with a BOM so Excel opens Vietnamese/Chinese text correctly). */

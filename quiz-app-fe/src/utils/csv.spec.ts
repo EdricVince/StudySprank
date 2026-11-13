@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { cardsToCsv, parseCardsCsv, parseCsv, parseQuestionsCsv, questionsCsvTemplate } from './csv'
+import {
+  MAX_CSV_CARDS, cardsCsvTemplate, cardsToCsv, csvFileName, parseCardsCsv, parseCsv, parseQuestionsCsv, questionsCsvTemplate, readCardsCsv,
+} from './csv'
 
 describe('flashcard CSV', () => {
   it('reads a comma file with a header and a BOM', () => {
@@ -67,5 +69,48 @@ describe('test question CSV', () => {
     expect(skipped).toBe(0)
     expect(questions).toHaveLength(2)
     expect(questions[0]).toMatchObject({ correct: 1 })
+  })
+})
+
+describe('flashcard CSV files shared with others', () => {
+  const file = (name: string, text: string, type = 'text/csv') => {
+    const f = new File([text], name, { type })
+    // jsdom has no Blob.text(): read it the way a browser would
+    if (typeof f.text !== 'function') Object.defineProperty(f, 'text', { value: () => Promise.resolve(text) })
+    return f
+  }
+
+  it('keeps picture and sound links only when they are web links (a bare file name cannot be shown)', () => {
+    const [a, b, c] = parseCardsCsv(
+      'cat,con mèo,A cat.,https://x.io/cat.png,https://x.io/cat.mp3\n' +
+        'dog,chó,,dog.png,javascript:alert(1)\n' +
+        'cow,bò,,"data:image/png;base64,iVBOR","data:audio/mp3;base64,AAAA"\n',
+    )
+    expect(a).toMatchObject({ image: 'https://x.io/cat.png', audio: 'https://x.io/cat.mp3' })
+    expect(b!.image).toBeUndefined()
+    expect(b!.audio).toBeUndefined()
+    expect(c).toMatchObject({ image: 'data:image/png;base64,iVBOR', audio: 'data:audio/mp3;base64,AAAA' })
+  })
+
+  it('reads a CSV file, and says why a file cannot be used', async () => {
+    const ok = await readCardsCsv(file('fruit.csv', 'Term,Definition\napple,quả táo\n'))
+    expect(ok).toEqual({ cards: [expect.objectContaining({ term: 'apple', definition: 'quả táo' })] })
+    expect(await readCardsCsv(file('fruit.xlsx', 'x', 'application/vnd.ms-excel'))).toEqual({ error: 'type' })
+    expect(await readCardsCsv(file('empty.csv', 'Term,Definition\n'))).toEqual({ error: 'empty' })
+    const big = 'Term,Definition\n' + Array.from({ length: MAX_CSV_CARDS + 1 }, (_, i) => `w${i},m`).join('\n')
+    expect(await readCardsCsv(file('big.csv', big))).toEqual({ error: 'tooMany' })
+  })
+
+  it('names the exported file after the deck, without characters a file system rejects', () => {
+    expect(csvFileName('Unit 3 — Travel')).toBe('Unit 3 — Travel.csv')
+    expect(csvFileName('a/b\\c:d*e?f')).toBe('a b c d e f.csv')
+    expect(csvFileName('   ')).toBe('deck.csv')
+  })
+
+  it('the template can be read back and exported cards round-trip', () => {
+    const cards = parseCardsCsv(cardsCsvTemplate())
+    expect(cards).toHaveLength(2)
+    expect(cards[0]).toMatchObject({ term: 'apple', definition: 'quả táo', example: 'I eat an apple every day.' })
+    expect(parseCardsCsv(cardsToCsv(cards))).toEqual(cards)
   })
 })

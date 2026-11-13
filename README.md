@@ -12,7 +12,12 @@ real-time quizzes and a teacher portal. Graduation project.
 ## Features
 
 **Students**
-- Flashcard decks with SM-2 spaced repetition (due cards, "why this card" reasons), CSV import/export.
+- Flashcard decks with SM-2 spaced repetition (due cards, "why this card" reasons). Students and teachers can create decks,
+  import a CSV file (Term, Definition, Example, Image, Audio; up to 2000 cards) and export any deck as CSV. A deck is **public**
+  (every student and teacher finds and studies it: "Student community" / "From teachers") or **private** (only its owner);
+  the owner can switch it at any time. A deck made for a class (teacher, inside the class page) is always **private to that
+  class**: only students who joined with the class code see it ("From your classes"). Teachers manage their public decks in
+  the portal (Flashcards page); what a deck may contain is validated on the server.
 - Quiz modes: multiple choice, true/false, speed round, matching pairs, word scramble, typing, idioms, 1-vs-1 battle.
   A word is always asked in the language being learned and answered in a different language (an English interface
   while learning English explains the words in Vietnamese).
