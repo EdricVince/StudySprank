@@ -126,6 +126,26 @@ Importing from a file: teachers can load test questions (`Question, Option A–D
 test builder and flashcards (`Term, Definition, Example`) in a class deck; the rows are stored when the
 test / deck is saved.
 
+## Run everything on Docker Desktop (with a local database you can browse)
+
+`docker-compose.local.yml` starts the web app, the API, a local PostgreSQL 16 and Adminer (a web database browser):
+
+```bash
+docker compose -f docker-compose.local.yml up -d --build
+```
+
+| What | Where |
+|---|---|
+| Web app | http://localhost:8080 |
+| API | http://localhost:3000/api/v1 |
+| Data (Adminer) | http://localhost:8081 — System PostgreSQL, Server `db`, User `postgres`, Password `postgres`, Database `studyspark` |
+| PostgreSQL for DBeaver / psql | `localhost:5433`, user `postgres`, password `postgres`, database `studyspark` |
+
+The tables are created by the migrations on first start, and the administrator is `local-admin@example.com` /
+`local-admin-password`. The data lives in the `studyspark-db` volume; `docker compose -f docker-compose.local.yml down -v`
+deletes it. For AI features start it with `ANTHROPIC_API_KEY=sk-ant-… docker compose -f docker-compose.local.yml up -d`
+(or save the key in the admin AI settings). This setup is for local use only.
+
 ## Repository layout
 
 ```
