@@ -12,7 +12,12 @@ real-time quizzes and a teacher portal. Graduation project.
 ## Features
 
 **Students**
-- Flashcard decks with SM-2 spaced repetition (due cards, "why this card" reasons), CSV import/export.
+- Flashcard decks with SM-2 spaced repetition (due cards, "why this card" reasons). Students and teachers can create decks,
+  import a CSV file (Term, Definition, Example, Image, Audio; up to 2000 cards) and export any deck as CSV. A deck is **public**
+  (every student and teacher finds and studies it: "Student community" / "From teachers") or **private** (only its owner);
+  the owner can switch it at any time. A deck made for a class (teacher, inside the class page) is always **private to that
+  class**: only students who joined with the class code see it ("From your classes"). Teachers manage their public decks in
+  the portal (Flashcards page); what a deck may contain is validated on the server.
 - Quiz modes: multiple choice, true/false, speed round, matching pairs, word scramble, typing, idioms, 1-vs-1 battle.
   A word is always asked in the language being learned and answered in a different language (an English interface
   while learning English explains the words in Vietnamese).
@@ -120,6 +125,26 @@ views and the activity trail, so what an admin sees and what the database holds 
 Importing from a file: teachers can load test questions (`Question, Option A–D, Correct, Points`) on the
 test builder and flashcards (`Term, Definition, Example`) in a class deck; the rows are stored when the
 test / deck is saved.
+
+## Run everything on Docker Desktop (with a local database you can browse)
+
+`docker-compose.local.yml` starts the web app, the API, a local PostgreSQL 16 and Adminer (a web database browser):
+
+```bash
+docker compose -f docker-compose.local.yml up -d --build
+```
+
+| What | Where |
+|---|---|
+| Web app | http://localhost:8080 |
+| API | http://localhost:3000/api/v1 |
+| Data (Adminer) | http://localhost:8081 — System PostgreSQL, Server `db`, User `postgres`, Password `postgres`, Database `studyspark` |
+| PostgreSQL for DBeaver / psql | `localhost:5433`, user `postgres`, password `postgres`, database `studyspark` |
+
+The tables are created by the migrations on first start, and the administrator is `local-admin@example.com` /
+`local-admin-password`. The data lives in the `studyspark-db` volume; `docker compose -f docker-compose.local.yml down -v`
+deletes it. For AI features start it with `ANTHROPIC_API_KEY=sk-ant-… docker compose -f docker-compose.local.yml up -d`
+(or save the key in the admin AI settings). This setup is for local use only.
 
 ## Repository layout
 

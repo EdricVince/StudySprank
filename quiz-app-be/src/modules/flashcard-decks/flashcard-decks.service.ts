@@ -10,31 +10,79 @@ import { Class } from '../classes/entities/class.entity';
 import { ClassEnrollment } from '../classes/entities/class-enrollment.entity';
 import { ROLE_TEACHER } from '../roles/entities/role.entity';
 import { canReadDeck } from './deck-access';
+import { Type } from 'class-transformer';
 import {
   IsString,
   IsOptional,
   IsBoolean,
   IsArray,
   IsInt,
+  Matches,
+  MaxLength,
+  MinLength,
   Min,
+  ArrayMaxSize,
+  ValidateNested,
 } from 'class-validator';
 
+/**
+ * Limits for what can be stored in a deck. Public decks are read by everyone and CSV files can be
+ * large, so the size of a deck and the kind of link a card may carry are checked on every save.
+ */
+export const MAX_DECK_CARDS = 2000;
+/** A resized photo is at most ~2.5 MB of base64 (see the image helper in the client). */
+const MAX_MEDIA_LENGTH = 2_700_000;
+const IMAGE_SOURCE =
+  /^(https?:\/\/\S+|data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+)$/i;
+const AUDIO_SOURCE =
+  /^(https?:\/\/\S+|data:audio\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+)$/i;
+
+export class DeckCardDto implements DeckCard {
+  @IsString() @MinLength(1) @MaxLength(300) term: string;
+  @IsString() @MaxLength(2000) definition: string;
+  @IsOptional() @IsString() @MaxLength(1000) example?: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_MEDIA_LENGTH)
+  @Matches(IMAGE_SOURCE, {
+    message: 'image must be an http(s) link or an image data URL',
+  })
+  image?: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_MEDIA_LENGTH)
+  @Matches(AUDIO_SOURCE, {
+    message: 'audio must be an http(s) link or an audio data URL',
+  })
+  audio?: string;
+}
+
 export class CreateFlashcardDeckDto {
-  @IsString() title: string;
-  @IsOptional() @IsString() description?: string;
-  @IsOptional() @IsString() category?: string;
+  @IsString() @MinLength(1) @MaxLength(255) title: string;
+  @IsOptional() @IsString() @MaxLength(1000) description?: string;
+  @IsOptional() @IsString() @MaxLength(60) category?: string;
   @IsOptional() @IsBoolean() is_public?: boolean;
-  @IsOptional() @IsArray() cards?: DeckCard[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_DECK_CARDS)
+  @ValidateNested({ each: true })
+  @Type(() => DeckCardDto)
+  cards?: DeckCardDto[];
   /** Assign the deck to one of the teacher's classes (teachers only). */
   @IsOptional() @IsInt() @Min(1) class_id?: number;
 }
 
 export class UpdateFlashcardDeckDto {
-  @IsOptional() @IsString() title?: string;
-  @IsOptional() @IsString() description?: string;
-  @IsOptional() @IsString() category?: string;
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(255) title?: string;
+  @IsOptional() @IsString() @MaxLength(1000) description?: string;
+  @IsOptional() @IsString() @MaxLength(60) category?: string;
   @IsOptional() @IsBoolean() is_public?: boolean;
-  @IsOptional() @IsArray() cards?: DeckCard[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_DECK_CARDS)
+  @ValidateNested({ each: true })
+  @Type(() => DeckCardDto)
+  cards?: DeckCardDto[];
   /** A class id assigns the deck to that class, null takes it back out. */
   @IsOptional() @IsInt() @Min(1) class_id?: number | null;
 }
