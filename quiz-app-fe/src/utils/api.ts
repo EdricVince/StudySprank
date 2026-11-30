@@ -138,6 +138,13 @@ export const api = {
       body: JSON.stringify({ email }),
     }),
 
+  confirmResetPassword: (token: string, newPassword: string): Promise<SuccessResponse> =>
+    apiRequest<SuccessResponse>('/auth/reset-password/confirm', {
+      method: 'POST',
+      requiresAuth: false,
+      body: JSON.stringify({ token, new_password: newPassword }),
+    }),
+
   refreshToken: (refreshToken: string): Promise<RefreshTokenResponseData> =>
     apiRequest<RefreshTokenResponseData>('/auth/refresh', {
       method: 'POST',
@@ -151,23 +158,6 @@ export const api = {
     apiRequest<UserProfileData>('/auth/me', { method: 'PUT', body: JSON.stringify(data) }),
 
   logout: (): Promise<SuccessResponse> => apiRequest<SuccessResponse>('/auth/logout', { method: 'POST' }),
-
-  // ── Quizzes ───────────────────────────────────────────────────
-  getQuizzes: (params?: Record<string, string | number>): Promise<unknown[]> => {
-    const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : ''
-    return apiRequest<unknown[]>(`/quizzes${q}`)
-  },
-
-  getQuiz: (id: string): Promise<unknown> => apiRequest<unknown>(`/quizzes/${id}`),
-
-  createQuiz: (data: unknown): Promise<unknown> =>
-    apiRequest<unknown>('/quizzes', { method: 'POST', body: JSON.stringify(data) }),
-
-  updateQuiz: (id: string, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/quizzes/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-
-  deleteQuiz: (id: string): Promise<SuccessResponse> =>
-    apiRequest<SuccessResponse>(`/quizzes/${id}`, { method: 'DELETE' }),
 
   // ── Classes ───────────────────────────────────────────────────
   getClasses: (): Promise<unknown[]> => apiRequest<unknown[]>('/classes'),
@@ -191,6 +181,8 @@ export const api = {
 
   joinClass: (classCode: string): Promise<unknown> =>
     apiRequest<unknown>('/classes/join', { method: 'POST', body: JSON.stringify({ class_code: classCode }) }),
+
+  getTeacherAnalytics: (): Promise<any> => apiRequest<any>('/classes/analytics'),
 
   // ── Videos ───────────────────────────────────────────────────
   getVideos: (classId?: number): Promise<unknown[]> => {
@@ -230,44 +222,6 @@ export const api = {
 
   deleteLiveSession: (id: number): Promise<void> =>
     apiRequest<void>(`/live-quiz/${id}`, { method: 'DELETE' }),
-
-  // ── Tests ─────────────────────────────────────────────────────
-  getTests: (): Promise<unknown[]> => apiRequest<unknown[]>('/tests'),
-
-  getTest: (id: number): Promise<unknown> => apiRequest<unknown>(`/tests/${id}`),
-
-  createTest: (data: unknown): Promise<unknown> =>
-    apiRequest<unknown>('/tests', { method: 'POST', body: JSON.stringify(data) }),
-
-  updateTest: (id: number, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/tests/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-
-  deleteTest: (id: number): Promise<SuccessResponse> =>
-    apiRequest<SuccessResponse>(`/tests/${id}`, { method: 'DELETE' }),
-
-  addQuestion: (testId: number, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/tests/${testId}/questions`, { method: 'POST', body: JSON.stringify(data) }),
-
-  updateQuestion: (id: number, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/questions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-
-  deleteQuestion: (id: number): Promise<SuccessResponse> =>
-    apiRequest<SuccessResponse>(`/questions/${id}`, { method: 'DELETE' }),
-
-  assignTest: (testId: number, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/tests/${testId}/assign`, { method: 'POST', body: JSON.stringify(data) }),
-
-  getTestResults: (testId: number): Promise<unknown[]> => apiRequest<unknown[]>(`/tests/${testId}/results`),
-
-  // ── Student Tests ─────────────────────────────────────────────
-  getStudentTests: (): Promise<unknown[]> => apiRequest<unknown[]>('/student/tests'),
-
-  getStudentTest: (id: number): Promise<unknown> => apiRequest<unknown>(`/student/tests/${id}`),
-
-  submitTest: (testId: number, answers: Record<number, number | string>): Promise<unknown> =>
-    apiRequest<unknown>(`/student/tests/${testId}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }),
-
-  getStudentResults: (): Promise<unknown[]> => apiRequest<unknown[]>('/student/results'),
 
   // ── Progress ──────────────────────────────────────────────────
   getMyProgress: (): Promise<unknown> => apiRequest<unknown>('/progress/me'),
@@ -309,6 +263,8 @@ export const api = {
   // ── Schedule ──────────────────────────────────────────────────
   generateSchedule: (data: { current_level: string; target_exam: string; target_band?: string; weekly_hours: number; focus_areas?: string[] }): Promise<any> =>
     apiRequest('/schedule/generate', { method: 'POST', body: JSON.stringify(data) }),
+  extendSchedule: (data: { current_level: string; target_exam: string; target_band?: string; weekly_hours: number; next_month_number: number; existing_themes: string[]; focus_areas?: string[] }): Promise<any> =>
+    apiRequest('/schedule/extend', { method: 'POST', body: JSON.stringify(data) }),
 
   // ── Skills ───────────────────────────────────────────────────
   getReadingPassage: (params?: { level?: string; type?: string; topic?: string }): Promise<any> => {
@@ -329,7 +285,7 @@ export const api = {
     return apiRequest<any>(`/skills/writing/prompt${q}`)
   },
 
-  submitWriting: (data: { prompt: string; essay: string; type: string; time_taken_seconds: number }): Promise<any> =>
+  submitWriting: (data: { prompt: string; essay: string; type: string; level?: string; time_taken_seconds: number }): Promise<any> =>
     apiRequest<any>('/skills/writing/submit', { method: 'POST', body: JSON.stringify(data) }),
 
   getSpeakingExercise: (level?: string): Promise<any> => {

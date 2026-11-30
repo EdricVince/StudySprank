@@ -3,12 +3,27 @@ import {
   Body, Param, ParseIntPipe, UseGuards, Req, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ClassesService, CreateClassDto, UpdateClassDto } from './classes.service';
+import { AnalyticsService } from './analytics.service';
 import { JwtGuard } from '../../core/guards/jwt.guard';
+import { RolesGuard } from '../../core/guards/roles.guard';
+import { Roles } from '../../core/decorators/roles.decorator';
+import { ROLE_TEACHER } from '../roles/entities/role.entity';
 
 @Controller('api/v1/classes')
-@UseGuards(JwtGuard)
+@UseGuards(JwtGuard, RolesGuard)
 export class ClassesController {
-  constructor(private classesService: ClassesService) {}
+  constructor(
+    private classesService: ClassesService,
+    private analyticsService: AnalyticsService,
+  ) {}
+
+  /** GET /classes/analytics — teacher analytics dashboard */
+  @Get('analytics')
+  @Roles(ROLE_TEACHER)
+  async getAnalytics(@Req() req: any) {
+    const data = await this.analyticsService.getTeacherAnalytics(req.user.id);
+    return { code: 200, message: 'OK', data };
+  }
 
   /** GET /classes — teacher: own classes; student: enrolled classes */
   @Get()
@@ -19,6 +34,7 @@ export class ClassesController {
 
   /** POST /classes — teacher creates a class */
   @Post()
+  @Roles(ROLE_TEACHER)
   async create(@Req() req: any, @Body() dto: CreateClassDto) {
     const cls = await this.classesService.create(req.user.id, dto);
     return { code: 201, message: 'Class created', data: cls };
@@ -31,15 +47,16 @@ export class ClassesController {
     return { code: 200, message: 'Joined class', data: cls };
   }
 
-  /** GET /classes/:id */
+  /** GET /classes/:id — teacher: own class; student: enrolled class; admin: any */
   @Get(':id')
-  async findOne(@Param('id', ParseIntPipe) id: number) {
-    const cls = await this.classesService.findOne(id);
+  async findOne(@Req() req: any, @Param('id', ParseIntPipe) id: number) {
+    const cls = await this.classesService.findOneForUser(id, req.user.id, req.user.role_id);
     return { code: 200, message: 'OK', data: cls };
   }
 
   /** PUT /classes/:id — teacher updates class */
   @Put(':id')
+  @Roles(ROLE_TEACHER)
   async update(
     @Req() req: any,
     @Param('id', ParseIntPipe) id: number,
@@ -51,6 +68,7 @@ export class ClassesController {
 
   /** DELETE /classes/:id — teacher deletes class */
   @Delete(':id')
+  @Roles(ROLE_TEACHER)
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@Req() req: any, @Param('id', ParseIntPipe) id: number) {
     await this.classesService.delete(id, req.user.id);
@@ -58,6 +76,7 @@ export class ClassesController {
 
   /** GET /classes/:id/students */
   @Get(':id/students')
+  @Roles(ROLE_TEACHER)
   async getStudents(@Req() req: any, @Param('id', ParseIntPipe) id: number) {
     const students = await this.classesService.getStudents(id, req.user.id);
     return { code: 200, message: 'OK', data: students };
@@ -65,6 +84,7 @@ export class ClassesController {
 
   /** DELETE /classes/:id/students/:studentId */
   @Delete(':id/students/:studentId')
+  @Roles(ROLE_TEACHER)
   @HttpCode(HttpStatus.NO_CONTENT)
   async removeStudent(
     @Req() req: any,

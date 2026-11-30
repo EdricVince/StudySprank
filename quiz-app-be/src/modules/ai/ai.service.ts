@@ -1,5 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 
 export interface ImportedContent {
@@ -22,23 +21,16 @@ export interface WordOfTheDay {
   tip: string;
 }
 
-const FALLBACK_WORDS: WordOfTheDay[] = [
-  { word: 'Persevere', phonetic: '/ˌpɜːrsɪˈvɪər/', partOfSpeech: 'verb', definition: 'To continue doing something despite difficulty or delay in achieving success.', example: 'She persevered with her studies even when it was difficult.', synonyms: ['persist', 'endure', 'continue'], difficulty: 'intermediate', tip: 'Remember: per + severe = through severity!' },
-  { word: 'Eloquent', phonetic: '/ˈɛləkwənt/', partOfSpeech: 'adjective', definition: 'Fluent or persuasive in speaking or writing.', example: 'He gave an eloquent speech that moved the audience.', synonyms: ['articulate', 'fluent', 'expressive'], difficulty: 'intermediate', tip: 'From Latin "eloqui" = to speak out' },
-  { word: 'Serendipity', phonetic: '/ˌsɛrənˈdɪpɪti/', partOfSpeech: 'noun', definition: 'The occurrence of events by chance in a happy or beneficial way.', example: 'Finding that café was pure serendipity.', synonyms: ['luck', 'chance', 'fortune'], difficulty: 'advanced', tip: 'Coined from a Persian fairy tale about three princes of Serendip' },
-];
-
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
-  private readonly client: Anthropic | null;
   private cache: { date: string; word: WordOfTheDay } | null = null;
 
-  constructor(private configService: ConfigService) {
-    const apiKey = this.configService.get<string>('ANTHROPIC_API_KEY');
-    this.client = apiKey && apiKey !== 'your-anthropic-api-key-here'
-      ? new Anthropic({ apiKey })
-      : null;
+  constructor() {}
+
+  private get client(): Anthropic | null {
+    const key = process.env.ANTHROPIC_API_KEY ?? '';
+    return key && key.startsWith('sk-ant-') ? new Anthropic({ apiKey: key }) : null;
   }
 
   async scanContent(dto: { url?: string; text?: string; language?: string }): Promise<ImportedContent> {
@@ -133,8 +125,7 @@ ${rawText}`
     if (this.cache?.date === today) return this.cache.word;
 
     if (!this.client) {
-      const word = FALLBACK_WORDS[new Date().getDate() % FALLBACK_WORDS.length];
-      return word;
+      throw new ServiceUnavailableException('AI service not configured. Please add your Anthropic API key in admin settings.');
     }
 
     try {
@@ -159,13 +150,15 @@ Pick an interesting, useful English word. Not too common, not too obscure.`,
         }],
       });
 
-      const text = (response.content[0] as { type: string; text: string }).text.trim();
-      const word: WordOfTheDay = JSON.parse(text);
+      const raw = (response.content[0] as { type: string; text: string }).text;
+      // Robustly extract the JSON object (Claude may wrap it in prose / markdown fences)
+      const json = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+      const word: WordOfTheDay = JSON.parse(json);
       this.cache = { date: today, word };
       return word;
     } catch (err) {
-      this.logger.error('Claude API error, using fallback', err);
-      return FALLBACK_WORDS[new Date().getDate() % FALLBACK_WORDS.length];
+      this.logger.error('Word of the day generation failed', err);
+      throw new ServiceUnavailableException('AI failed to generate the word of the day. Please try again.');
     }
   }
 }

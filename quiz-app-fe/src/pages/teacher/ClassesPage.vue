@@ -3,15 +3,15 @@
     <!-- Header -->
     <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h2 class="text-foreground text-2xl font-bold">Classes</h2>
-        <p class="text-muted-foreground mt-1 text-sm">Manage your classes and share join codes with students</p>
+        <h2 class="text-foreground text-2xl font-bold">{{ $t('teacher.classes.title') }}</h2>
+        <p class="text-muted-foreground mt-1 text-sm">{{ $t('teacher.classes.manageSubtitle') }}</p>
       </div>
       <button
         class="bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-2 rounded-xl px-5 py-2.5 font-medium transition-colors"
         @click="openCreateModal"
       >
         <Plus class="h-4 w-4" />
-        Create Class
+        {{ $t('teacher.classes.createClass') }}
       </button>
     </div>
 
@@ -261,13 +261,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Plus, Search, BookOpen, Users, GraduationCap, FileText,
   Copy, Check, Pencil, Trash2, X,
 } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
+import { usePolling } from '@/composables/usePolling'
 import { api } from '@/utils/api'
 import type { Class } from '@/types/class'
 
@@ -318,7 +319,7 @@ const filteredClasses = computed(() => {
 
 const form = ref({ name: '', subject: 'English', description: '', student_limit: 30 })
 
-onMounted(async () => {
+async function load() {
   try {
     classes.value = (await api.getClasses()) as Class[]
   } catch {
@@ -326,7 +327,11 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
+
+// Live class list + student counts: refresh every 15s (skips while a modal is
+// open so it doesn't disrupt editing).
+usePolling(() => { if (!showModal.value) return load() }, 15000)
 
 const openCreateModal = () => {
   editingClass.value = null
