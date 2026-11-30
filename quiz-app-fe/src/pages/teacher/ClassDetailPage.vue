@@ -162,7 +162,7 @@
         </template>
       </ClassItemList>
 
-      <ClassDeckModal :show="showDeck" :class-id="classId" :deck="editingDeck" @close="showDeck = false" @saved="reload" />
+      <TeacherDeckModal :show="showDeck" :class-id="classId" :deck="editingDeck" @close="showDeck = false" @saved="reload" />
     </template>
 
     <!-- Class not found -->
@@ -179,7 +179,7 @@ import { useI18n } from 'vue-i18n'
 import { Copy, UserMinus, Users } from '@/components/icons'
 import ClassItemList from '@/components/class/ClassItemList.vue'
 import type { ClassItem } from '@/components/class/ClassItemList.vue'
-import ClassDeckModal from '@/components/class/ClassDeckModal.vue'
+import TeacherDeckModal from '@/components/flashcard/TeacherDeckModal.vue'
 import { useToast } from '@/composables/useToast'
 import { api } from '@/utils/api'
 import type { ClassHub, ClassHubStudent } from '@/types/class'
