@@ -1,73 +1,104 @@
 <template>
   <div class="min-h-full">
-    <!-- Hero Banner -->
+    <!-- Hero -->
     <div class="relative overflow-hidden">
-      <div class="absolute inset-0 bg-linear-to-br from-indigo-600/20 via-violet-600/10 to-transparent" />
-      <div class="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-indigo-500/10 blur-3xl" />
-      <div class="absolute -bottom-12 -left-12 h-64 w-64 rounded-full bg-violet-500/10 blur-3xl" />
-      <div class="relative mx-auto max-w-5xl px-6 py-12">
-        <div class="flex items-start justify-between gap-8">
-          <div class="max-w-lg">
-            <div class="hero-pill-indigo mb-4 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold">
+      <div class="absolute inset-0 bg-linear-to-br from-indigo-600/25 via-violet-600/10 to-transparent" />
+      <div class="absolute -top-28 -right-24 h-96 w-96 rounded-full bg-indigo-500/15 blur-3xl" />
+      <div class="absolute -bottom-16 -left-16 h-72 w-72 rounded-full bg-violet-500/15 blur-3xl" />
+      <!-- decorative watermark -->
+      <div
+        class="pointer-events-none absolute -bottom-6 right-6 hidden select-none text-[9rem] font-black leading-none tracking-tighter text-indigo-500/[0.07] lg:block"
+        aria-hidden="true"
+      >IELTS</div>
+
+      <div class="relative mx-auto max-w-5xl px-6 py-12 lg:py-14">
+        <div class="flex items-start justify-between gap-10">
+          <div class="max-w-xl">
+            <div class="hero-pill-indigo mb-5 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold">
               <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-current"></span>
               {{ $t('exam.badge') }}
             </div>
-            <h1 class="text-foreground text-4xl font-extrabold leading-tight tracking-tight">
-              {{ $t('exam.pageTitle') }}
+            <h1 class="text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
+              <span class="bg-linear-to-r from-indigo-500 via-violet-500 to-fuchsia-500 bg-clip-text text-transparent">{{ $t('exam.pageTitle') }}</span>
             </h1>
-            <p class="text-muted-foreground mt-3 text-lg leading-relaxed">{{ $t('exam.pageSubtitle') }}</p>
+            <p class="text-muted-foreground mt-4 text-lg leading-relaxed">{{ $t('exam.pageSubtitle') }}</p>
 
-            <!-- Key stats row -->
-            <div class="mt-6 flex flex-wrap gap-6">
-              <div v-for="stat in heroStats" :key="stat.label" class="flex items-center gap-2">
-                <div class="flex h-8 w-8 items-center justify-center rounded-lg" :class="stat.bg">
+            <!-- Hero actions -->
+            <div class="mt-7 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold transition-all duration-200"
+                :class="aiReady
+                  ? 'bg-linear-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-500/30 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-indigo-500/40 active:translate-y-0'
+                  : 'bg-muted text-muted-foreground cursor-not-allowed'"
+                :disabled="!aiReady"
+                @click="startExam"
+              >
+                {{ aiReady === false ? $t('exam.aiKeyRequired') : $t('exam.startExam') }}
+              </button>
+              <button
+                v-if="history.length"
+                type="button"
+                class="border-border text-foreground hover:bg-accent inline-flex items-center gap-2 rounded-xl border px-5 py-3 text-sm font-semibold transition-colors"
+                @click="scrollToHistory"
+              >
+                <History class="h-4 w-4" />
+                {{ $t('exam.history.title') }}
+              </button>
+            </div>
+
+            <!-- Key stats -->
+            <div class="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div
+                v-for="stat in heroStats"
+                :key="stat.label"
+                class="bg-card/60 border-border flex items-center gap-3 rounded-xl border px-3 py-2.5 backdrop-blur"
+              >
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" :class="stat.bg">
                   <component :is="stat.icon" class="h-4 w-4" :class="stat.color" />
                 </div>
-                <div>
-                  <div class="text-foreground text-sm font-bold">{{ stat.value }}</div>
-                  <div class="text-muted-foreground text-xs">{{ stat.label }}</div>
+                <div class="min-w-0">
+                  <div class="text-foreground truncate text-sm font-bold">{{ stat.value }}</div>
+                  <div class="text-muted-foreground truncate text-xs">{{ stat.label }}</div>
                 </div>
               </div>
             </div>
           </div>
 
           <!-- Target Band Panel -->
-          <div class="hidden lg:block w-64 shrink-0">
-            <div class="target-panel rounded-2xl p-5">
+          <div class="hidden w-64 shrink-0 lg:block">
+            <div class="target-panel rounded-2xl p-5 shadow-xl shadow-indigo-500/10 backdrop-blur">
               <div class="mb-4 flex items-center justify-between">
                 <span class="target-lbl text-xs font-semibold uppercase tracking-widest">{{ $t('exam.targetBand') }}</span>
                 <span class="target-band-tag rounded-full px-2 py-0.5 text-xs font-bold">{{ bandLabel }}</span>
               </div>
 
-              <!-- Score display -->
               <div class="mb-4 text-center">
-                <div class="target-score-num text-5xl font-extrabold tabular-nums leading-none">{{ targetBand }}</div>
-                <div class="target-sub-txt mt-1 text-xs">{{ $t('exam.outOf') }}</div>
+                <div class="target-score-num text-6xl font-black tabular-nums leading-none">{{ targetBand.toFixed(1) }}</div>
+                <div class="target-sub-txt mt-1.5 text-xs">{{ $t('exam.outOf') }}</div>
               </div>
 
-              <!-- Progress bar -->
               <div class="target-track mb-4 h-2 w-full overflow-hidden rounded-full">
                 <div
-class="h-full rounded-full bg-linear-to-r from-indigo-500 to-violet-500 transition-all duration-300"
-                  :style="{ width: ((targetBand - 1) / 8 * 100) + '%' }"></div>
+                  class="h-full rounded-full bg-linear-to-r from-indigo-500 to-fuchsia-500 transition-all duration-300"
+                  :style="{ width: ((targetBand - 1) / 8 * 100) + '%' }"
+                ></div>
               </div>
 
-              <!-- Slider -->
               <input
                 type="range" min="1" max="9" step="0.5"
                 :value="targetBand"
                 class="target-slider w-full"
+                :aria-label="$t('exam.targetBand')"
                 @input="onSliderInput"
               />
 
-              <!-- Band marks -->
-              <div class="target-marks mt-2 flex justify-between text-[10px] font-mono">
+              <div class="target-marks mt-2 flex justify-between font-mono text-[10px]">
                 <span>1</span><span>3</span><span>5</span><span>7</span><span>9</span>
               </div>
 
-              <!-- CEFR mapping -->
               <div class="target-cefr-box mt-4 rounded-xl px-3 py-2 text-center">
-                <div class="target-cefr-lbl text-[10px] uppercase tracking-wide mb-0.5">{{ $t('exam.cefrLevel') }}</div>
+                <div class="target-cefr-lbl mb-0.5 text-[10px] uppercase tracking-wide">{{ $t('exam.cefrLevel') }}</div>
                 <div class="target-cefr-val text-sm font-bold">{{ cefrForBand }}</div>
               </div>
             </div>
@@ -76,7 +107,7 @@ class="h-full rounded-full bg-linear-to-r from-indigo-500 to-violet-500 transiti
       </div>
     </div>
 
-    <div class="mx-auto max-w-5xl space-y-6 px-6 pb-12">
+    <div class="mx-auto max-w-5xl space-y-6 px-6 pb-14">
       <!-- AI Not Configured Banner -->
       <div v-if="aiReady === false" class="flex items-start gap-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5">
         <div class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-lg">⚠</div>
@@ -86,106 +117,166 @@ class="h-full rounded-full bg-linear-to-r from-indigo-500 to-violet-500 transiti
         </div>
       </div>
 
-      <!-- Exam Cards -->
-      <div class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-        <div
-          v-for="exam in exams"
-          :key="exam.type"
-          class="group relative flex flex-col overflow-hidden rounded-2xl border transition-all duration-300"
-          :class="[exam.cardClass, aiReady ? 'cursor-pointer hover:-translate-y-1 hover:shadow-2xl' : 'opacity-60 cursor-not-allowed']"
-          @click="aiReady && startExam(exam.type)"
-        >
-          <!-- Gradient overlay -->
-          <div class="absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100" :class="exam.hoverGradient" />
+      <!-- IELTS paper card -->
+      <div class="card-tint-indigo animate-fade-in-up relative overflow-hidden rounded-3xl border shadow-lg shadow-indigo-500/5">
+        <div class="h-1.5 w-full bg-linear-to-r from-blue-500 via-emerald-500 to-violet-500" />
+        <div class="absolute -top-20 -right-20 h-64 w-64 rounded-full bg-indigo-500/10 blur-3xl" />
 
-          <!-- Card content -->
-          <div class="relative flex flex-1 flex-col p-6">
-            <!-- Header row -->
-            <div class="mb-4 flex items-start justify-between">
-              <div class="flex h-12 w-12 items-center justify-center rounded-2xl text-2xl" :class="exam.iconBg">
-                {{ exam.icon }}
-              </div>
-              <div class="flex flex-col items-end gap-1">
-                <span class="rounded-full px-3 py-1 text-xs font-bold" :class="exam.badgeClass">{{ exam.standard }}</span>
-                <span class="text-muted-foreground text-xs">{{ $t('exam.format') }}</span>
+        <div class="relative p-6 lg:p-8">
+          <!-- Title row -->
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <div class="flex h-16 w-16 items-center justify-center rounded-2xl bg-linear-to-br from-indigo-500/25 to-violet-500/25 text-4xl shadow-inner">🎓</div>
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="text-foreground text-2xl font-extrabold">{{ $t('exam.ielts.name') }}</h2>
+                  <span class="cbadge-indigo rounded-full px-2.5 py-0.5 text-xs font-bold">Cambridge</span>
+                </div>
+                <p class="text-muted-foreground mt-1 max-w-xl text-sm leading-relaxed">{{ $t('exam.ielts.desc') }}</p>
               </div>
             </div>
-
-            <!-- Title & desc -->
-            <h2 class="text-foreground text-xl font-extrabold">{{ exam.name }}</h2>
-            <p class="text-muted-foreground mt-1 text-xs leading-relaxed">{{ exam.desc }}</p>
-
-            <!-- Stats row -->
-            <div class="mt-4 grid grid-cols-3 gap-2">
-              <div v-for="s in exam.stats" :key="s.label" class="rounded-xl p-2.5 text-center" :class="exam.statBg">
-                <div class="text-base font-extrabold" :class="exam.accentColor">{{ s.value }}</div>
+            <div class="flex gap-2">
+              <div v-for="s in cardStats" :key="s.label" class="cstat-indigo min-w-20 rounded-xl px-3 py-2 text-center">
+                <div class="ct-indigo text-xl font-extrabold leading-tight">{{ s.value }}</div>
                 <div class="text-muted-foreground text-[11px]">{{ s.label }}</div>
               </div>
             </div>
-
-            <!-- Sections — 2-col grid, max 4 visible + overflow badge -->
-            <div class="mt-3 grid grid-cols-2 gap-1.5">
-              <span
-                v-for="sk in exam.sections.slice(0, 4)"
-                :key="sk"
-                class="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium truncate"
-                :class="exam.sectionClass"
-              >
-                <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="exam.dotColor"></span>
-                <span class="truncate">{{ sk }}</span>
-              </span>
-              <span
-                v-if="exam.sections.length > 4"
-                class="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
-                :class="exam.sectionClass"
-              >
-                <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="exam.dotColor"></span>
-                {{ $t('exam.more', { n: exam.sections.length - 4 }) }}
-              </span>
-            </div>
-
-            <!-- Spacer pushes footer to bottom -->
-            <div class="flex-1" />
-
-            <!-- Band range -->
-            <div class="mt-4 flex items-center justify-between rounded-xl border p-3" :class="exam.rangeBg">
-              <div>
-                <div class="text-muted-foreground text-[11px]">{{ $t('exam.scoreRange') }}</div>
-                <div class="text-foreground text-sm font-bold">{{ exam.scoreRange }}</div>
-              </div>
-              <div class="text-right">
-                <div class="text-muted-foreground text-[11px]">{{ $t('exam.duration') }}</div>
-                <div class="text-foreground text-sm font-bold">{{ $t('exam.minutesN', { n: exam.time }) }}</div>
-              </div>
-            </div>
-
-            <!-- Start button -->
-            <button
-              class="mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-3 font-bold transition-all duration-200"
-              :class="aiReady ? [exam.btnClass, 'hover:scale-[1.02] active:scale-[0.98]'] : 'bg-muted text-muted-foreground cursor-not-allowed'"
-              :disabled="!aiReady"
-              @click.stop="aiReady && startExam(exam.type)"
-            >
-              {{ aiReady === false ? $t('exam.aiKeyRequired') : $t('exam.startExam') }}
-            </button>
           </div>
+
+          <!-- Proportional bar of the 20 questions -->
+          <div class="mt-7">
+            <div class="mb-2 flex items-center justify-between">
+              <h3 class="text-muted-foreground text-xs font-bold uppercase tracking-wider">{{ $t('exam.format') }}</h3>
+              <span class="text-muted-foreground text-xs">{{ $t('exam.minutesN', { n: 30 }) }} · {{ $t('exam.ranges.ielts') }}</span>
+            </div>
+            <div class="flex h-2.5 w-full gap-1 overflow-hidden rounded-full">
+              <div
+                v-for="p in parts"
+                :key="p.key"
+                class="h-full rounded-full transition-all"
+                :class="p.bar"
+                :style="{ width: p.share + '%' }"
+                :title="p.title"
+              />
+            </div>
+          </div>
+
+          <!-- Parts -->
+          <div class="mt-5 grid gap-3 sm:grid-cols-2">
+            <div
+              v-for="(p, i) in parts"
+              :key="p.key"
+              class="flex gap-3.5 rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+              :class="p.cls"
+            >
+              <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/50 text-xl dark:bg-white/10">{{ p.icon }}</div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-bold"><span class="mr-1.5 opacity-60">{{ i + 1 }}.</span>{{ p.title }}</span>
+                  <span class="shrink-0 rounded-full bg-white/50 px-2 py-0.5 text-[11px] font-semibold dark:bg-white/10">{{ p.count }}</span>
+                </div>
+                <p class="mt-1.5 text-xs leading-relaxed opacity-80">{{ p.desc }}</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Start -->
+          <button
+            type="button"
+            class="mt-7 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-base font-bold transition-all duration-200"
+            :class="aiReady
+              ? 'bg-linear-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-500/25 hover:scale-[1.01] hover:from-indigo-500 hover:to-violet-500 active:scale-[0.99]'
+              : 'bg-muted text-muted-foreground cursor-not-allowed'"
+            :disabled="!aiReady"
+            @click="startExam"
+          >
+            {{ aiReady === false ? $t('exam.aiKeyRequired') : $t('exam.startExam') }}
+          </button>
         </div>
       </div>
 
-      <!-- How it works -->
-      <div class="bg-card border-border rounded-2xl border p-6">
-        <h3 class="text-foreground mb-5 text-base font-bold">{{ $t('exam.howItWorks') }}</h3>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div v-for="step in steps" :key="step.num" class="flex items-start gap-4">
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-extrabold" :class="step.bgClass">
-              {{ step.num }}
-            </div>
-            <div>
-              <div class="text-foreground text-sm font-semibold">{{ step.title }}</div>
-              <div class="text-muted-foreground mt-0.5 text-xs leading-relaxed">{{ step.desc }}</div>
-            </div>
+      <!-- Your recent tests (stored in the database) -->
+      <div ref="historyEl" class="bg-card border-border animate-fade-in-up scroll-mt-6 rounded-3xl border p-6 shadow-sm">
+        <div class="mb-5 flex items-center gap-3">
+          <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/10">
+            <History class="h-5 w-5 text-indigo-400" />
+          </div>
+          <div>
+            <h3 class="text-foreground text-base font-bold">{{ $t('exam.history.title') }}</h3>
+            <p class="text-muted-foreground text-xs">{{ $t('exam.history.subtitle') }}</p>
           </div>
         </div>
+
+        <div v-if="historyLoading" class="space-y-3">
+          <div v-for="i in 2" :key="i" class="bg-muted/40 h-20 animate-pulse rounded-2xl" />
+        </div>
+        <p v-else-if="historyError" class="text-sm text-red-400">{{ $t('exam.history.loadFailed') }}</p>
+        <div v-else-if="!history.length" class="flex flex-col items-center gap-2 py-8 text-center">
+          <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/10 text-2xl">📝</div>
+          <p class="text-muted-foreground max-w-sm text-sm">{{ $t('exam.history.empty') }}</p>
+        </div>
+        <ul v-else class="space-y-3">
+          <li
+            v-for="h in history"
+            :key="h.attempt_id"
+            class="border-border flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border p-4 transition-colors hover:border-indigo-500/40"
+          >
+            <!-- Band badge -->
+            <div
+              class="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl text-center"
+              :class="tone(h.score_percent).badge"
+            >
+              <span class="text-base font-black leading-none">{{ shortBand(h.estimated_band) }}</span>
+              <span class="mt-0.5 text-[9px] font-semibold uppercase tracking-wide opacity-70">band</span>
+            </div>
+
+            <div class="min-w-0 flex-1">
+              <div class="text-foreground truncate text-sm font-semibold">{{ themeName(h.theme) }}</div>
+              <div class="text-muted-foreground mt-0.5 text-xs">
+                {{ formatDate(h.submitted_at) }} · {{ h.correct ?? 0 }}/{{ h.total ?? 0 }}
+              </div>
+              <div class="bg-muted mt-2 flex h-1.5 w-full max-w-xs items-center overflow-hidden rounded-full">
+                <div class="h-full rounded-full transition-all" :class="tone(h.score_percent).bar" :style="{ width: (h.score_percent ?? 0) + '%' }" />
+              </div>
+            </div>
+
+            <div class="text-right">
+              <div class="text-lg font-extrabold" :class="tone(h.score_percent).text">{{ h.score_percent ?? 0 }}%</div>
+            </div>
+
+            <div class="flex gap-2">
+              <button
+                type="button"
+                class="border-border text-foreground hover:bg-accent rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors"
+                @click="viewResult(h.attempt_id)"
+              >{{ $t('exam.history.view') }}</button>
+              <button
+                type="button"
+                class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-500"
+                @click="retakePaper(h.paper_id)"
+              >{{ $t('exam.history.retake') }}</button>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <!-- How it works -->
+      <div class="bg-card border-border rounded-3xl border p-6 shadow-sm">
+        <h3 class="text-foreground mb-6 text-base font-bold">{{ $t('exam.howItWorks') }}</h3>
+        <ol class="relative grid grid-cols-1 gap-6 sm:grid-cols-3 sm:gap-4">
+          <!-- connector line (desktop) -->
+          <div class="bg-border absolute top-[18px] right-[16.6%] left-[16.6%] hidden h-px sm:block" aria-hidden="true" />
+          <li v-for="step in steps" :key="step.num" class="relative flex gap-4 sm:flex-col sm:items-center sm:text-center">
+            <div
+              class="ring-card relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-extrabold ring-4"
+              :class="step.bgClass"
+            >{{ step.num }}</div>
+            <div>
+              <div class="text-foreground text-sm font-semibold">{{ step.title }}</div>
+              <div class="text-muted-foreground mt-1 text-xs leading-relaxed">{{ step.desc }}</div>
+            </div>
+          </li>
+        </ol>
       </div>
 
       <!-- Note -->
@@ -206,13 +297,17 @@ class="h-full rounded-full bg-linear-to-r from-indigo-500 to-violet-500 transiti
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { CheckCircle, Clock, FileText, BarChart3, Shuffle } from '@/components/icons'
-import { apiRequest } from '@/utils/api'
+import { CheckCircle, Clock, FileText, BarChart3, Shuffle, History } from '@/components/icons'
+import { api, apiRequest } from '@/utils/api'
+import type { ExamHistoryItem } from '@/types/content'
 
 const router = useRouter()
-const { t } = useI18n({ useScope: 'global' })
+const { t, locale } = useI18n({ useScope: 'global' })
 
 const aiReady = ref<boolean | null>(null)
+const history = ref<ExamHistoryItem[]>([])
+const historyLoading = ref(true)
+const historyError = ref(false)
 
 onMounted(async () => {
   try {
@@ -220,6 +315,14 @@ onMounted(async () => {
     aiReady.value = status.ai_enabled
   } catch {
     aiReady.value = false
+  }
+  // Past sittings are stored in the database, so they show even while the AI is off.
+  try {
+    history.value = await api.getExamHistory()
+  } catch {
+    historyError.value = true
+  } finally {
+    historyLoading.value = false
   }
 })
 
@@ -241,89 +344,25 @@ const bandLabel = computed(() => t(`exam.bands.${pick(BAND_LABELS, targetBand.va
 const cefrForBand = computed(() => t(`exam.cefr.${pick(BAND_CEFR, targetBand.value)}`))
 
 const heroStats = computed(() => [
-  { label: t('exam.stats.questions'),  value: '20',                           icon: FileText,    bg: 'bg-indigo-500/10', color: 'text-indigo-400' },
-  { label: t('exam.stats.aiGrading'),  value: t('exam.stats.instant'),        icon: CheckCircle, bg: 'bg-green-500/10',  color: 'text-green-400' },
-  { label: t('exam.stats.examSets'),   value: t('exam.stats.unique', { n: 6 }), icon: Shuffle,   bg: 'bg-violet-500/10', color: 'text-violet-400' },
-  { label: t('exam.stats.standards'),  value: 'Cambridge+ETS',                icon: BarChart3,   bg: 'bg-amber-500/10',  color: 'text-amber-400' },
-  { label: t('exam.stats.timeLimit'),  value: t('exam.minutesN', { n: '25–35' }), icon: Clock,   bg: 'bg-blue-500/10',   color: 'text-blue-400' },
+  { label: t('exam.stats.questions'),  value: '20',                            icon: FileText,    bg: 'bg-indigo-500/10', color: 'text-indigo-400' },
+  { label: t('exam.stats.aiGrading'),  value: t('exam.stats.instant'),         icon: CheckCircle, bg: 'bg-green-500/10',  color: 'text-green-400' },
+  { label: t('exam.stats.examSets'),   value: t('exam.stats.unique', { n: 18 }), icon: Shuffle,   bg: 'bg-violet-500/10', color: 'text-violet-400' },
+  { label: t('exam.stats.standards'),  value: 'Cambridge',                     icon: BarChart3,   bg: 'bg-amber-500/10',  color: 'text-amber-400' },
+  { label: t('exam.stats.timeLimit'),  value: t('exam.minutesN', { n: 30 }),   icon: Clock,       bg: 'bg-blue-500/10',   color: 'text-blue-400' },
 ])
 
-const exams = computed(() => [
-  {
-    type: 'ielts',
-    icon: '🎓',
-    name: 'IELTS Academic',
-    desc: t('exam.ielts.desc'),
-    standard: 'Cambridge',
-    questions: 20, time: 30,
-    sections: ['Listening Part 1', 'Listening Part 2', 'Reading (11q)', 'Writing (2 tasks)'],
-    scoreRange: t('exam.ranges.ielts'),
-    stats: [
-      { value: '20', label: t('exam.stats.questions') },
-      { value: '30', label: t('exam.stats.minutes') },
-      { value: '9.0', label: t('exam.stats.maxBand') },
-    ],
-    cardClass: 'card-tint-indigo',
-    hoverGradient: 'bg-linear-to-br from-indigo-500/5 to-violet-500/5',
-    iconBg: 'bg-indigo-500/15',
-    badgeClass: 'cbadge-indigo',
-    statBg: 'cstat-indigo',
-    accentColor: 'ct-indigo',
-    sectionClass: 'cpill-indigo',
-    dotColor: 'bg-indigo-400',
-    rangeBg: 'crange-indigo',
-    btnClass: 'bg-linear-to-r from-indigo-600 to-violet-600 text-white hover:from-indigo-500 hover:to-violet-500 shadow-lg shadow-indigo-500/20',
-  },
-  {
-    type: 'toeic',
-    icon: '💼',
-    name: 'TOEIC',
-    desc: t('exam.toeic.desc'),
-    standard: 'ETS',
-    questions: 20, time: 25,
-    sections: ['Listening', 'Reading Part 5', 'Reading Part 6', 'Reading Part 7'],
-    scoreRange: t('exam.ranges.toeic'),
-    stats: [
-      { value: '20', label: t('exam.stats.questions') },
-      { value: '25', label: t('exam.stats.minutes') },
-      { value: '990', label: t('exam.stats.maxScore') },
-    ],
-    cardClass: 'card-tint-amber',
-    hoverGradient: 'bg-linear-to-br from-amber-500/5 to-orange-500/5',
-    iconBg: 'bg-amber-500/15',
-    badgeClass: 'cbadge-amber',
-    statBg: 'cstat-amber',
-    accentColor: 'ct-amber',
-    sectionClass: 'cpill-amber',
-    dotColor: 'bg-amber-400',
-    rangeBg: 'crange-amber',
-    btnClass: 'bg-linear-to-r from-amber-600 to-orange-600 text-white hover:from-amber-500 hover:to-orange-500 shadow-lg shadow-amber-500/20',
-  },
-  {
-    type: 'toefl',
-    icon: '🌐',
-    name: 'TOEFL iBT',
-    desc: t('exam.toefl.desc'),
-    standard: 'ETS',
-    questions: 20, time: 35,
-    sections: ['Reading Passage 1', 'Reading Passage 2', 'Listening — Lecture', 'Listening — Discussion', 'Writing (2 tasks)'],
-    scoreRange: t('exam.ranges.toefl'),
-    stats: [
-      { value: '20', label: t('exam.stats.questions') },
-      { value: '35', label: t('exam.stats.minutes') },
-      { value: '120', label: t('exam.stats.maxScore') },
-    ],
-    cardClass: 'card-tint-teal',
-    hoverGradient: 'bg-linear-to-br from-teal-500/5 to-cyan-500/5',
-    iconBg: 'bg-teal-500/15',
-    badgeClass: 'cbadge-teal',
-    statBg: 'cstat-teal',
-    accentColor: 'ct-teal',
-    sectionClass: 'cpill-teal',
-    dotColor: 'bg-teal-400',
-    rangeBg: 'crange-teal',
-    btnClass: 'bg-linear-to-r from-teal-600 to-cyan-600 text-white hover:from-teal-500 hover:to-cyan-500 shadow-lg shadow-teal-500/20',
-  },
+const cardStats = computed(() => [
+  { value: '20', label: t('exam.stats.questions') },
+  { value: '30', label: t('exam.stats.minutes') },
+  { value: '9.0', label: t('exam.stats.maxBand') },
+])
+
+// The four parts of the paper (2 Listening parts, Reading, Writing).
+const parts = computed(() => [
+  { key: 'listening1', title: 'Listening Part 1', icon: '🎧', count: t('exam.questionsN', 4), desc: t('exam.sections.listening1'), cls: 'sec-blue', bar: 'bg-blue-500', share: 20 },
+  { key: 'listening2', title: 'Listening Part 2', icon: '🎧', count: t('exam.questionsN', 3), desc: t('exam.sections.listening2'), cls: 'sec-cyan', bar: 'bg-cyan-500', share: 15 },
+  { key: 'reading', title: 'Reading', icon: '📖', count: t('exam.questionsN', 11), desc: t('exam.sections.reading'), cls: 'sec-green', bar: 'bg-emerald-500', share: 55 },
+  { key: 'writing', title: 'Writing', icon: '✍️', count: t('exam.writingTasks'), desc: t('exam.sections.writing'), cls: 'sec-violet', bar: 'bg-violet-500', share: 10 },
 ])
 
 const steps = computed(() => [
@@ -334,7 +373,35 @@ const steps = computed(() => [
 
 const notes = computed(() => [t('exam.note1'), t('exam.note2'), t('exam.note3')])
 
-function startExam(type: string) {
-  router.push({ name: 'ExamSession', query: { type, target: targetBand.value.toString() } })
+/** "Healthcare & Medical Science — hospitals, …" → "Healthcare & Medical Science" */
+const themeName = (theme: string) => theme.split(' — ')[0] || theme
+
+const historyEl = ref<HTMLElement | null>(null)
+const scrollToHistory = () => historyEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+
+/** Colour set for a score: green ≥ 70%, amber ≥ 50%, red below. */
+function tone(pct: number | null) {
+  const p = pct ?? 0
+  if (p >= 70) return { badge: 'bg-emerald-500/15 text-emerald-500', bar: 'bg-emerald-500', text: 'text-emerald-500' }
+  if (p >= 50) return { badge: 'bg-amber-500/15 text-amber-500', bar: 'bg-amber-500', text: 'text-amber-500' }
+  return { badge: 'bg-red-500/15 text-red-400', bar: 'bg-red-500', text: 'text-red-400' }
+}
+
+/** "6.0–6.5" → "6.0+" so the band fits inside the small badge. */
+const shortBand = (band: string | null) => (band ? band.split('–')[0] + (band.includes('–') ? '+' : '') : '—')
+
+const formatDate = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString(locale.value, { year: 'numeric', month: 'short', day: 'numeric' }) : ''
+
+function startExam() {
+  router.push({ name: 'ExamSession', query: { target: targetBand.value.toString() } })
+}
+
+function viewResult(attemptId: number) {
+  router.push({ name: 'ExamSession', query: { attempt: String(attemptId) } })
+}
+
+function retakePaper(paperId: number) {
+  router.push({ name: 'ExamSession', query: { paper: String(paperId), target: targetBand.value.toString() } })
 }
 </script>
