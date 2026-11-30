@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
+import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module';
 
 jest.setTimeout(60000);
@@ -20,6 +21,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? '';
 describe('Security (e2e): auth, RBAC & class isolation', () => {
   let app: INestApplication;
   let http: ReturnType<INestApplication['getHttpServer']>;
+  let dataSource: DataSource;
 
   const ts = Date.now();
   const teacherEmail = `e2e_ta_${ts}@test.com`;
@@ -61,6 +63,7 @@ describe('Security (e2e): auth, RBAC & class isolation', () => {
     );
     await app.init();
     http = app.getHttpServer();
+    dataSource = app.get(DataSource);
 
     // The first admin is bootstrapped from ADMIN_EMAIL / ADMIN_PASSWORD on start-up.
     const adminLogin = await request(http)
@@ -132,6 +135,12 @@ describe('Security (e2e): auth, RBAC & class isolation', () => {
         .set(auth(studentInToken))
         .expect(403));
 
+    it('blocks a student from the teacher student total (403)', () =>
+      request(http)
+        .get('/api/v1/classes/student-total')
+        .set(auth(studentInToken))
+        .expect(403));
+
     it('lets a teacher create a class (201)', async () => {
       const res = await request(http)
         .post('/api/v1/classes')
@@ -156,6 +165,14 @@ describe('Security (e2e): auth, RBAC & class isolation', () => {
         .get(`/api/v1/classes/${classId}`)
         .set(auth(studentInToken))
         .expect(200);
+    });
+
+    it('counts each enrolled student once for the teacher (student-total)', async () => {
+      const res = await request(http)
+        .get('/api/v1/classes/student-total')
+        .set(auth(teacherToken))
+        .expect(200);
+      expect(res.body.data.students).toBe(1);
     });
 
     it('the owning teacher can read the class (200)', () =>
@@ -372,6 +389,73 @@ describe('Security (e2e): auth, RBAC & class isolation', () => {
         .expect(201);
     });
 
+    it('a teacher cannot read the analytics of another teacher’s class (403)', () =>
+      request(http)
+        .get(`/api/v1/classes/analytics?classId=${classId}`)
+        .set(auth(applicantToken))
+        .expect(403));
+
+    it('the admin record of the account shows the application, the reviewer and the trail', async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500)); // log writes are fire-and-forget
+      const res = await request(http)
+        .get(`/api/v1/admin/users/${applicantId}/account`)
+        .set(auth(adminToken))
+        .expect(200);
+      const { account, history } = res.body.data as {
+        account: Record<string, unknown>;
+        history: { action: string; metadata: Record<string, unknown> }[];
+      };
+      expect(account).toMatchObject({
+        email: applicantEmail,
+        role: 'teacher',
+        teacher_status: 'approved',
+        teacher_organization: 'E2E School',
+        has_teacher_card: true,
+        teacher_reviewed_by_email: ADMIN_EMAIL,
+        classes_owned: 1,
+      });
+      expect(account.teacher_applied_at).toBeTruthy();
+      expect(account.teacher_reviewed_at).toBeTruthy();
+      const actions = history.map((h) => h.action);
+      expect(actions).toEqual(
+        expect.arrayContaining(['teacher.apply', 'teacher.review']),
+      );
+      // both decisions (rejection with its reason, then approval) are in the trail
+      const decisions = history
+        .filter((h) => h.action === 'teacher.review')
+        .map((h) => h.metadata.status);
+      expect(decisions).toEqual(
+        expect.arrayContaining(['rejected', 'approved']),
+      );
+    });
+
+    it('the same record is readable straight from the database views', async () => {
+      const rows = await dataSource.query<
+        { status: string; decided_by_email: string; decisions: number }[]
+      >(
+        `SELECT status, decided_by_email, decisions FROM teacher_applications WHERE id = $1`,
+        [applicantId],
+      );
+      expect(rows[0]).toMatchObject({
+        status: 'approved',
+        decided_by_email: ADMIN_EMAIL,
+        decisions: 2,
+      });
+    });
+
+    it('signing in stores the last sign-in time; only an admin can read account records', async () => {
+      await login(applicantEmail);
+      const rows = await dataSource.query<{ last_login_at: Date | null }[]>(
+        `SELECT last_login_at FROM user_accounts WHERE id = $1`,
+        [applicantId],
+      );
+      expect(rows[0].last_login_at).toBeTruthy();
+      await request(http)
+        .get(`/api/v1/admin/users/${applicantId}/account`)
+        .set(auth(teacherToken))
+        .expect(403);
+    });
+
     it('the review and the new class appear in the activity log', async () => {
       await new Promise((resolve) => setTimeout(resolve, 500)); // log writes are fire-and-forget
       const res = await request(http)
@@ -393,6 +477,387 @@ describe('Security (e2e): auth, RBAC & class isolation', () => {
         .get('/api/v1/admin/activity')
         .set(auth(teacherToken))
         .expect(403);
+    });
+  });
+
+  describe('Learning history (flashcards and quiz games)', () => {
+    const session = (over: Record<string, unknown> = {}) => ({
+      kind: 'quiz',
+      mode_id: 'multiple-choice',
+      mode_name: 'Multiple Choice',
+      source: 'builtin',
+      title: 'Multiple Choice',
+      learning_lang: 'en',
+      meaning_lang: 'vi',
+      score: 200,
+      xp_earned: 10,
+      duration_seconds: 42,
+      words: [
+        { term: 'door', meaning: 'cửa', is_correct: true },
+        { term: 'cat', meaning: 'con mèo', is_correct: false },
+      ],
+      ...over,
+    });
+    let quizId = 0;
+    let deckSessionId = 0;
+    let historyDeckId = 0;
+
+    beforeAll(async () => {
+      const res = await request(http)
+        .post('/api/v1/flashcard-decks')
+        .set(auth(teacherToken))
+        .send({
+          title: 'Unit 1',
+          class_id: classId,
+          cards: [{ term: 'apple', definition: 'quả táo' }],
+        })
+        .expect(201);
+      historyDeckId = res.body.data.id;
+    });
+
+    it('requires a signed-in user (401)', () =>
+      request(http)
+        .post('/api/v1/learning-sessions')
+        .send(session())
+        .expect(401));
+
+    it('rejects an empty word list and unknown fields (400)', async () => {
+      await request(http)
+        .post('/api/v1/learning-sessions')
+        .set(auth(studentInToken))
+        .send(session({ words: [] }))
+        .expect(400);
+      await request(http)
+        .post('/api/v1/learning-sessions')
+        .set(auth(studentInToken))
+        .send(session({ user_id: 1 }))
+        .expect(400);
+    });
+
+    it('stores a finished quiz game with its words', async () => {
+      const res = await request(http)
+        .post('/api/v1/learning-sessions')
+        .set(auth(studentInToken))
+        .send(session())
+        .expect(201);
+      quizId = res.body.data.id;
+      expect(res.body.data).toMatchObject({
+        total_items: 2,
+        correct_items: 1,
+        accuracy: 50,
+      });
+      expect(res.body.data.words).toHaveLength(2);
+    });
+
+    it('stores a flashcard session on a class deck, and the words can be read back in order', async () => {
+      const res = await request(http)
+        .post('/api/v1/learning-sessions')
+        .set(auth(studentInToken))
+        .send(
+          session({
+            kind: 'flashcard',
+            mode_id: 'flashcards',
+            mode_name: 'Flashcards',
+            source: 'deck',
+            title: 'Unit 1',
+            deck_id: historyDeckId,
+            words: [{ term: 'apple', meaning: 'quả táo', is_correct: true }],
+          }),
+        )
+        .expect(201);
+      deckSessionId = res.body.data.id;
+      const detail = await request(http)
+        .get(`/api/v1/learning-sessions/${deckSessionId}`)
+        .set(auth(studentInToken))
+        .expect(200);
+      expect(detail.body.data.deck_id).toBe(historyDeckId);
+      expect(detail.body.data.words.map((w: any) => w.term)).toEqual(['apple']);
+    });
+
+    it('lists the history by kind, only the caller’s own', async () => {
+      const flash = await request(http)
+        .get('/api/v1/learning-sessions?kind=flashcard')
+        .set(auth(studentInToken))
+        .expect(200);
+      expect(flash.body.data.items.map((s: any) => s.id)).toEqual([
+        deckSessionId,
+      ]);
+      const quiz = await request(http)
+        .get('/api/v1/learning-sessions?kind=quiz')
+        .set(auth(studentInToken))
+        .expect(200);
+      expect(quiz.body.data.items.map((s: any) => s.id)).toContain(quizId);
+
+      const other = await request(http)
+        .get('/api/v1/learning-sessions')
+        .set(auth(studentOutToken))
+        .expect(200);
+      expect(other.body.data.total).toBe(0);
+      await request(http)
+        .get(`/api/v1/learning-sessions/${quizId}`)
+        .set(auth(studentOutToken))
+        .expect(404);
+      await request(http)
+        .delete(`/api/v1/learning-sessions/${quizId}`)
+        .set(auth(studentOutToken))
+        .expect(404);
+    });
+
+    it('is readable straight from the database view, with the class and the words', async () => {
+      const rows = await dataSource.query<
+        { title: string; class_name: string | null; words: string }[]
+      >(
+        `SELECT title, class_name, words FROM learning_history_feed WHERE id = $1`,
+        [deckSessionId],
+      );
+      expect(rows[0].title).toBe('Unit 1');
+      expect(rows[0].class_name).toBeTruthy();
+      expect(rows[0].words).toContain('apple = quả táo');
+    });
+
+    it('keeps the history after the deck is deleted, and the owner can delete a session', async () => {
+      await request(http)
+        .delete(`/api/v1/flashcard-decks/${historyDeckId}`)
+        .set(auth(teacherToken))
+        .expect(204);
+      const detail = await request(http)
+        .get(`/api/v1/learning-sessions/${deckSessionId}`)
+        .set(auth(studentInToken))
+        .expect(200);
+      expect(detail.body.data.deck_id).toBeNull();
+      expect(detail.body.data.title).toBe('Unit 1');
+
+      await request(http)
+        .delete(`/api/v1/learning-sessions/${quizId}`)
+        .set(auth(studentInToken))
+        .expect(204);
+      await request(http)
+        .get(`/api/v1/learning-sessions/${quizId}`)
+        .set(auth(studentInToken))
+        .expect(404);
+    });
+  });
+
+  describe('Analytics: teacher sees joined students only, student sees their own statistics', () => {
+    it('students who joined appear in the class analytics; nobody else does', async () => {
+      await request(http)
+        .post('/api/v1/classes/join')
+        .set(auth(studentOutToken))
+        .send({ class_code: classCode })
+        .expect(201);
+
+      const res = await request(http)
+        .get(`/api/v1/classes/analytics?classId=${classId}`)
+        .set(auth(teacherToken))
+        .expect(200);
+      expect(res.body.data.selectedClassId).toBe(classId);
+      expect(res.body.data.students.map((x: any) => x.email)).toEqual([
+        studentOutEmail,
+      ]);
+      expect(res.body.data.studentsTotal).toBe(1);
+      expect(res.body.data.classes.map((c: any) => c.id)).toContain(classId);
+    });
+
+    it('a student who left the class disappears from it', async () => {
+      await request(http)
+        .delete(`/api/v1/classes/${classId}/leave`)
+        .set(auth(studentOutToken))
+        .expect(204);
+      const res = await request(http)
+        .get(`/api/v1/classes/analytics?classId=${classId}`)
+        .set(auth(teacherToken))
+        .expect(200);
+      expect(res.body.data.students).toEqual([]);
+    });
+
+    it('students cannot open the teacher analytics (403) and a bad class id is rejected (400)', async () => {
+      await request(http)
+        .get('/api/v1/classes/analytics')
+        .set(auth(studentInToken))
+        .expect(403);
+      await request(http)
+        .get('/api/v1/classes/analytics?classId=abc')
+        .set(auth(teacherToken))
+        .expect(400);
+    });
+
+    it('a student reads their own statistics, week by default', async () => {
+      await request(http)
+        .post('/api/v1/learning-sessions')
+        .set(auth(studentInToken))
+        .send({
+          kind: 'quiz',
+          mode_id: 'multiple-choice',
+          mode_name: 'Multiple Choice',
+          source: 'builtin',
+          title: 'Multiple Choice',
+          duration_seconds: 90,
+          words: [
+            { term: 'door', meaning: 'cửa', is_correct: false },
+            { term: 'cat', meaning: 'con mèo', is_correct: true },
+          ],
+        })
+        .expect(201);
+
+      const res = await request(http)
+        .get('/api/v1/progress/statistics')
+        .set(auth(studentInToken))
+        .expect(200);
+      const d = res.body.data;
+      expect(d.period).toBe('week');
+      expect(d.activity).toHaveLength(7);
+      expect(d.summary.quizGames).toBeGreaterThanOrEqual(1);
+      expect(d.byMode.map((m: any) => m.modeId)).toContain('multiple-choice');
+      expect(d.vocabulary.learned).toBeGreaterThanOrEqual(1);
+      expect(d.vocabulary.weakWords.map((w: any) => w.term)).toContain('door');
+      expect(d.hasHistory).toBe(true);
+    });
+
+    it('statistics belong to the caller only, support month/year and reject other periods', async () => {
+      const other = await request(http)
+        .get('/api/v1/progress/statistics?period=year')
+        .set(auth(studentOutToken))
+        .expect(200);
+      expect(other.body.data.activity).toHaveLength(12);
+      expect(other.body.data.summary.sessions).toBe(0);
+      expect(other.body.data.vocabulary.weakWords).toEqual([]);
+
+      await request(http)
+        .get('/api/v1/progress/statistics?period=decade')
+        .set(auth(studentInToken))
+        .expect(400);
+      await request(http).get('/api/v1/progress/statistics').expect(401);
+    });
+  });
+
+  describe('Vocabulary list: every word the student practised', () => {
+    const post = (token: string, words: object[], over: object = {}) =>
+      request(http)
+        .post('/api/v1/learning-sessions')
+        .set(auth(token))
+        .send({
+          kind: 'quiz',
+          mode_id: 'multiple-choice',
+          mode_name: 'Multiple Choice',
+          source: 'builtin',
+          title: 'Multiple Choice',
+          words,
+          ...over,
+        })
+        .expect(201);
+    const list = (token: string, query = '') =>
+      request(http)
+        .get(`/api/v1/learning-sessions/vocabulary${query}`)
+        .set(auth(token));
+
+    beforeAll(async () => {
+      await post(studentInToken, [
+        { term: 'Quokka', meaning: 'chuột túi nhỏ', is_correct: false },
+        { term: 'yak', meaning: 'bò Tây Tạng', is_correct: true },
+        { term: 'ibex', meaning: 'dê rừng' }, // never rated
+      ]);
+      await post(studentInToken, [
+        {
+          term: 'quokka',
+          meaning: 'chuột túi nhỏ',
+          example: 'A quokka smiles.',
+          is_correct: false,
+        },
+      ]);
+      // Battle questions are not vocabulary
+      await post(
+        studentInToken,
+        [
+          {
+            term: 'battleq: capital of France?',
+            meaning: 'Paris',
+            is_correct: true,
+          },
+        ],
+        { mode_id: 'battle', mode_name: 'Battle Mode', source: 'ai' },
+      );
+    });
+
+    it('merges a word that came up several times into one row with how it went', async () => {
+      const res = await list(studentInToken, '?search=quokka').expect(200);
+      expect(res.body.data.items).toHaveLength(1);
+      expect(res.body.data.items[0]).toMatchObject({
+        meaning: 'chuột túi nhỏ',
+        example: 'A quokka smiles.',
+        seen: 2,
+        correct: 0,
+        missed: 2,
+        status: 'weak',
+      });
+      expect(res.body.data.items[0].term.toLowerCase()).toBe('quokka');
+    });
+
+    it('filters by status and reports the size of the whole list', async () => {
+      const weak = await list(
+        studentInToken,
+        '?status=weak&search=quokka',
+      ).expect(200);
+      expect(weak.body.data.total).toBe(1);
+      const none = await list(
+        studentInToken,
+        '?status=learned&search=quokka',
+      ).expect(200);
+      expect(none.body.data.total).toBe(0);
+
+      const learned = await list(
+        studentInToken,
+        '?status=learned&search=yak',
+      ).expect(200);
+      expect(learned.body.data.items[0].status).toBe('learned');
+
+      const all = await list(studentInToken).expect(200);
+      const terms = all.body.data.items.map((w: any) => w.term.toLowerCase());
+      expect(terms).toEqual(expect.arrayContaining(['quokka', 'yak', 'ibex']));
+      expect(
+        all.body.data.items.find((w: any) => w.term === 'ibex').status,
+      ).toBe('unrated');
+      expect(all.body.data.summary.total).toBeGreaterThanOrEqual(3);
+      expect(all.body.data.summary.weak).toBeGreaterThanOrEqual(1);
+    });
+
+    it('also finds a word by its meaning, and treats % and _ literally', async () => {
+      const byMeaning = await list(
+        studentInToken,
+        '?search=' + encodeURIComponent('bò Tây'),
+      ).expect(200);
+      expect(byMeaning.body.data.items.map((w: any) => w.term)).toContain(
+        'yak',
+      );
+      const percent = await list(studentInToken, '?search=%25').expect(200);
+      expect(percent.body.data.total).toBe(0); // no word contains a literal %
+    });
+
+    it('leaves Battle questions out', async () => {
+      const res = await list(studentInToken, '?search=battleq').expect(200);
+      expect(res.body.data.total).toBe(0);
+    });
+
+    it('is private to the caller and validates its query', async () => {
+      const other = await list(studentOutToken, '?search=quokka').expect(200);
+      expect(other.body.data.total).toBe(0);
+      await list(studentInToken, '?status=bogus').expect(400);
+      await request(http)
+        .get('/api/v1/learning-sessions/vocabulary')
+        .expect(401);
+    });
+
+    it('accepts a session made of words picked from the list (source review)', async () => {
+      const res = await post(
+        studentInToken,
+        [{ term: 'yak', meaning: 'bò Tây Tạng', is_correct: true }],
+        {
+          kind: 'flashcard',
+          mode_id: 'flashcards-review',
+          source: 'review',
+          title: 'My vocabulary',
+        },
+      );
+      expect(res.body.data.source).toBe('review');
     });
   });
 });

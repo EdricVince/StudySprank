@@ -7,6 +7,7 @@ import {
   Body,
   Param,
   ParseIntPipe,
+  Query,
   UseGuards,
   Req,
   HttpCode,
@@ -36,12 +37,31 @@ export class ClassesController {
     private activityLog: ActivityLogService,
   ) {}
 
-  /** GET /classes/analytics — teacher analytics dashboard */
+  /**
+   * GET /classes/analytics[?classId=] — teacher analytics dashboard, over the students who joined
+   * the teacher's classes (or only the one class given).
+   */
   @Get('analytics')
   @Roles(ROLE_TEACHER)
-  async getAnalytics(@Req() req: AuthenticatedRequest) {
-    const data = await this.analyticsService.getTeacherAnalytics(req.user.id);
+  async getAnalytics(
+    @Req() req: AuthenticatedRequest,
+    @Query('classId', new ParseIntPipe({ optional: true })) classId?: number,
+  ) {
+    const data = await this.analyticsService.getTeacherAnalytics(
+      req.user.id,
+      classId,
+    );
     return { code: 200, message: 'OK', data };
+  }
+
+  /** GET /classes/student-total — distinct students across the teacher's classes */
+  @Get('student-total')
+  @Roles(ROLE_TEACHER)
+  async getStudentTotal(@Req() req: AuthenticatedRequest) {
+    const students = await this.analyticsService.countDistinctStudents(
+      req.user.id,
+    );
+    return { code: 200, message: 'OK', data: { students } };
   }
 
   /** GET /classes — teacher: own classes; student: enrolled classes */

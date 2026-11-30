@@ -1,37 +1,13 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
 
-export interface GameRecord {
-  id: string
-  modeId: string
-  modeName: string
-  score: number
-  accuracy: number
-  questionCount: number
-  xpEarned: number
-  date: string
-}
-
-const STORAGE_KEY = 'studyspark-quiz-history'
+// Games the learner has played are kept on the server (learning history); only the words already
+// offered are remembered here, so a new round starts with words that have not been seen recently.
 const SEEN_KEY = 'studyspark-seen-words'
-
-function loadHistory(): GameRecord[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? JSON.parse(raw) : []
-  } catch { return [] }
-}
+const AI_TERMS_KEY = 'studyspark-recent-ai-terms'
+/** How many of the latest AI words are sent back as "do not repeat" (the API reads at most 60). */
+const MAX_RECENT_AI_TERMS = 60
 
 export const useQuizStore = defineStore('quiz', () => {
-  const recentGames = ref<GameRecord[]>(loadHistory())
-
-  function addGame(game: Omit<GameRecord, 'id' | 'date'>) {
-    const record: GameRecord = { ...game, id: Date.now().toString(), date: new Date().toISOString() }
-    recentGames.value.unshift(record)
-    if (recentGames.value.length > 20) recentGames.value = recentGames.value.slice(0, 20)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(recentGames.value))
-  }
-
   function getSeenWordIds(): Set<number> {
     try {
       const raw = localStorage.getItem(SEEN_KEY)
@@ -50,5 +26,20 @@ export const useQuizStore = defineStore('quiz', () => {
     }
   }
 
-  return { recentGames, addGame, getSeenWordIds, markWordsAsSeen }
+  function getRecentAiTerms(): string[] {
+    try {
+      const raw = localStorage.getItem(AI_TERMS_KEY)
+      const terms: unknown = raw ? JSON.parse(raw) : []
+      return Array.isArray(terms) ? terms.filter((t): t is string => typeof t === 'string') : []
+    } catch { return [] }
+  }
+
+  function rememberAiTerms(terms: string[]) {
+    const merged = [...getRecentAiTerms().filter((t) => !terms.includes(t)), ...terms]
+    try {
+      localStorage.setItem(AI_TERMS_KEY, JSON.stringify(merged.slice(-MAX_RECENT_AI_TERMS)))
+    } catch { /* storage full or blocked: the next round may repeat a word, nothing else */ }
+  }
+
+  return { getSeenWordIds, markWordsAsSeen, getRecentAiTerms, rememberAiTerms }
 })

@@ -1,35 +1,40 @@
 import { vocabulary, getWordInLang, type VocabWord } from '@/data/vocabulary'
-import { useLearningLanguage } from './useLearningLanguage'
-import { useLocale } from './useLocale'
+import { useMeaningLanguage } from './useMeaningLanguage'
+import { useLocale, type SupportedLocale } from './useLocale'
+import { useQuizDirection, directionOfQuestion } from './useQuizDirection'
 import { useQuizStore } from '@/stores/quiz.store'
 import { api } from '@/utils/api'
+import i18n from '@/i18n'
 import type { MultipleChoiceQuestion, WordScrambleQuestion, MatchingPair, TrueFalseQuestion } from '@/types/quiz'
+import type { SessionSource } from '@/types/learning'
 
-// Human-readable topic label per category, per UI language — used to build a
-// descriptive scramble hint ("a word in the Animals topic…") when no AI clue exists.
-const CATEGORY_LABELS: Record<string, { en: string; vi: string; zh: string }> = {
-  animals:    { en: 'animals',            vi: 'động vật',        zh: '动物' },
-  colors:     { en: 'colors',             vi: 'màu sắc',         zh: '颜色' },
-  food:       { en: 'food & drink',       vi: 'đồ ăn thức uống', zh: '食物' },
-  family:     { en: 'family',             vi: 'gia đình',        zh: '家庭' },
-  nature:     { en: 'nature',             vi: 'thiên nhiên',     zh: '自然' },
-  numbers:    { en: 'numbers',            vi: 'số đếm',          zh: '数字' },
-  daily:      { en: 'daily life',         vi: 'đời sống hằng ngày', zh: '日常生活' },
-  body:       { en: 'the human body',     vi: 'cơ thể',          zh: '身体' },
-  adjectives: { en: 'describing words',   vi: 'tính từ',         zh: '形容词' },
-  verbs:      { en: 'actions',            vi: 'hành động',       zh: '动作' },
-  transport:  { en: 'transport',          vi: 'phương tiện',     zh: '交通' },
-  clothes:    { en: 'clothing',           vi: 'quần áo',         zh: 'trang phục' },
+/** How long a game waits for the AI before it plays with the built-in words instead. */
+const AI_TIMEOUT_MS = 15000
+/** Fewest AI words a round needs (a multiple-choice question needs the right answer and three others). */
+const MIN_AI_WORDS = 4
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms)
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value) },
+      (error) => { clearTimeout(timer); reject(error) },
+    )
+  })
 }
 
-// A readable, sentence-style clue the learner reads before guessing the word.
-function buildDescriptiveHint(word: VocabWord, ui: string): string {
-  const meaning = getWordInLang(word, ui)
-  const label = CATEGORY_LABELS[word.category]?.[ui as 'en' | 'vi' | 'zh']
-    ?? CATEGORY_LABELS[word.category]?.en ?? word.category
-  if (ui === 'vi') return `Một từ thuộc chủ đề "${label}", mang nghĩa là "${meaning}".`
-  if (ui === 'zh') return `一个与"${label}"有关的词，意思是"${meaning}"。`
-  return `A word in the "${label}" topic that means "${meaning}".`
+/** 'ai' when any word of the round was made by the AI (those have negative ids), else 'builtin'. */
+export function sourceOfWords(words: ({ id: number } | undefined)[]): SessionSource {
+  return words.some((w) => w && w.id < 0) ? 'ai' : 'builtin'
+}
+
+// A readable, sentence-style clue the learner reads before guessing the word. The sentence follows
+// the app language; the meaning inside it is written in the meaning language.
+function buildDescriptiveHint(word: VocabWord, ui: SupportedLocale, meaningLang: string): string {
+  const { t, te } = i18n.global
+  const key = `quizPlay.categories.${word.category}`
+  const topic = te(key, ui) ? t(key, {}, { locale: ui }) : word.category
+  return t('quizPlay.q.hint', { topic, meaning: getWordInLang(word, meaningLang) }, { locale: ui })
 }
 
 // Extended interfaces with vocab reference for results screen
@@ -77,9 +82,14 @@ function scrambleWord(word: string): string[] {
 }
 
 export function useVocabulary() {
-  const { current: learningLang } = useLearningLanguage()
+  // The question shows the term in the language being learned; the answers are its meaning in the
+  // meaning language, which is never the learning language (see resolveMeaningLang).
+  const { meaningLang, learningLang } = useMeaningLanguage()
   const { locale: uiLang } = useLocale()
   const quizStore = useQuizStore()
+  const { direction } = useQuizDirection()
+  const say = (key: string, params: Record<string, unknown> = {}) =>
+    i18n.global.t(key, params, { locale: uiLang.value as SupportedLocale })
 
   // Pick words that haven't been seen recently; wraps around when all are seen
   function getRandomWords(count: number): VocabWord[] {
@@ -100,45 +110,57 @@ export function useVocabulary() {
     return selected
   }
 
-  function generateMCQuestions(count = 10): VocabMCQuestion[] {
+  function generateMCQuestions(count = 10, pool?: VocabWord[]): VocabMCQuestion[] {
     // Need at least 4 words for wrong answers
-    const words = getRandomWords(Math.max(count, 4))
+    const words = pool ?? getRandomWords(Math.max(count, 4))
     return words.slice(0, count).map((word, i) => {
       const term = getWordInLang(word, learningLang.value)
-      const correct = getWordInLang(word, uiLang.value as string)
+      const meaning = getWordInLang(word, meaningLang.value)
+      // 'meaning': show the word, pick its meaning. 'term': show the meaning, pick the word.
+      const toTerm = directionOfQuestion(direction.value) === 'term'
+      const lang = toTerm ? learningLang.value : meaningLang.value
+      const correct = toTerm ? term : meaning
       const others = words.filter(w => w.id !== word.id)
-      const wrongs = shuffleArray(others).slice(0, 3).map(w => getWordInLang(w, uiLang.value as string))
+      const wrongs = [...new Set(shuffleArray(others).map(w => getWordInLang(w, lang)))]
+        .filter(m => m && m !== correct)
+        .slice(0, 3)
+      // Two words of a round can share a meaning: complete the options from the built-in list.
+      for (const w of shuffleArray(vocabulary)) {
+        if (wrongs.length >= 3) break
+        const m = getWordInLang(w, lang)
+        if (m !== correct && !wrongs.includes(m)) wrongs.push(m)
+      }
       const options = shuffleArray([correct, ...wrongs])
       return {
         id: i + 1,
-        question: `What does "${term}" mean?`,
+        question: toTerm ? say('quizPlay.q.whichWord', { meaning }) : say('quizPlay.q.whatMeans', { term }),
         options,
         correctAnswer: correct,
-        explanation: `"${term}" means "${correct}"`,
+        explanation: say('quizPlay.q.means', { term, meaning }),
         vocabWord: word,
         termDisplay: term,
-        meaningDisplay: correct,
+        meaningDisplay: meaning,
       }
     })
   }
 
-  function generateTFQuestions(count = 10): VocabTFQuestion[] {
-    const words = getRandomWords(Math.max(count, 4))
+  function generateTFQuestions(count = 10, pool?: VocabWord[]): VocabTFQuestion[] {
+    const words = pool ?? getRandomWords(Math.max(count, 4))
     return words.slice(0, count).map((word, i) => {
       const term = getWordInLang(word, learningLang.value)
-      const correctMeaning = getWordInLang(word, uiLang.value as string)
+      const correctMeaning = getWordInLang(word, meaningLang.value)
       const isTrue = Math.random() > 0.5
       let shownMeaning = correctMeaning
       if (!isTrue) {
-        const others = vocabulary.filter(w => w.id !== word.id)
+        const others = words.filter(w => w.id !== word.id && getWordInLang(w, meaningLang.value) !== correctMeaning)
         const wrong = others[Math.floor(Math.random() * others.length)]
-        if (wrong) shownMeaning = getWordInLang(wrong, uiLang.value as string)
+        if (wrong) shownMeaning = getWordInLang(wrong, meaningLang.value)
       }
       return {
         id: i + 1,
-        statement: `"${term}" means "${shownMeaning}"`,
+        statement: say('quizPlay.q.means', { term, meaning: shownMeaning }),
         isTrue,
-        explanation: `"${term}" means "${correctMeaning}"`,
+        explanation: say('quizPlay.q.means', { term, meaning: correctMeaning }),
         vocabWord: word,
         termDisplay: term,
         meaningDisplay: correctMeaning,
@@ -150,14 +172,14 @@ export function useVocabulary() {
     const words = getRandomWords(count)
     return words.map((word, i) => {
       const term = getWordInLang(word, learningLang.value)
-      const meaning = getWordInLang(word, uiLang.value as string)
+      const meaning = getWordInLang(word, meaningLang.value)
       const canScramble = /^[a-zA-Z\s]+$/.test(term) && term.length > 2
       const scrambled = canScramble ? scrambleWord(term) : term.split('')
       return {
         id: i + 1,
         word: term,
         // A descriptive clue sentence to read and guess from — not the bare translation.
-        hint: buildDescriptiveHint(word, uiLang.value as string),
+        hint: buildDescriptiveHint(word, uiLang.value as SupportedLocale, meaningLang.value),
         scrambled,
         vocabWord: word,
         termDisplay: term,
@@ -173,7 +195,7 @@ export function useVocabulary() {
     try {
       const items = await api.generateVocabulary({
         learningLang: learningLang.value,
-        uiLang: uiLang.value as string,
+        uiLang: meaningLang.value,
         count: count + 5, // over-fetch: some terms won't be scrambleable single words
         exclude,
       })
@@ -197,21 +219,70 @@ export function useVocabulary() {
     }
   }
 
-  function generateMatchingPairs(count = 8): VocabMatchingPair[] {
-    const words = getRandomWords(count)
+  function generateMatchingPairs(count = 8, pool?: VocabWord[]): VocabMatchingPair[] {
+    const words = pool ?? getRandomWords(count)
     return words.map((word, i) => ({
       id: i + 1,
       term: getWordInLang(word, learningLang.value),
-      definition: getWordInLang(word, uiLang.value as string),
+      definition: getWordInLang(word, meaningLang.value),
       vocabWord: word,
     }))
   }
 
-  function generateSpeedQuestions(count = 15): VocabMCQuestion[] {
-    return generateMCQuestions(count)
+  function generateSpeedQuestions(count = 15, pool?: VocabWord[]): VocabMCQuestion[] {
+    return generateMCQuestions(count, pool)
   }
 
+  // ── Rounds made by the AI ──────────────────────────────────────────────────
+  // Fresh words every round (the API rotates topics and skips the words asked recently). When the AI
+  // is not configured, is slow or fails, the round is played with the built-in words instead.
+  async function loadAiWords(count: number): Promise<VocabWord[]> {
+    try {
+      const items = await withTimeout(
+        api.generateVocabulary({
+          learningLang: learningLang.value,
+          uiLang: meaningLang.value,
+          count: Math.min(count + 2, 30), // a little extra: duplicates and unusable items are dropped
+          exclude: quizStore.getRecentAiTerms(),
+        }),
+        AI_TIMEOUT_MS,
+      )
+      const learning = learningLang.value
+      const meaning = meaningLang.value
+      const seen = new Set<string>()
+      const words: VocabWord[] = []
+      for (const item of items ?? []) {
+        const term = item?.term?.trim()
+        const meaningText = item?.meaning?.trim()
+        if (!term || !meaningText || seen.has(term.toLowerCase())) continue
+        seen.add(term.toLowerCase())
+        words.push({ id: -(words.length + 1), category: 'daily', en: '', vi: '', zh: '', [learning]: term, [meaning]: meaningText } as VocabWord)
+      }
+      quizStore.rememberAiTerms(words.map((w) => getWordInLang(w, learning)))
+      return words
+    } catch {
+      return []
+    }
+  }
+
+  async function preparePool(needed: number): Promise<VocabWord[]> {
+    const ai = await loadAiWords(needed)
+    if (ai.length < MIN_AI_WORDS) return getRandomWords(needed)
+    return ai.length >= needed ? ai.slice(0, needed) : [...ai, ...getRandomWords(needed - ai.length)]
+  }
+
+  const generateMCQuestionsAi = async (count = 10) =>
+    generateMCQuestions(count, await preparePool(Math.max(count, MIN_AI_WORDS)))
+  const generateTFQuestionsAi = async (count = 10) =>
+    generateTFQuestions(count, await preparePool(Math.max(count, MIN_AI_WORDS)))
+  const generateSpeedQuestionsAi = async (count = 15) =>
+    generateSpeedQuestions(count, await preparePool(Math.max(count, MIN_AI_WORDS)))
+  const generateMatchingPairsAi = async (count = 8) =>
+    generateMatchingPairs(count, await preparePool(count))
+
   return {
+    meaningLang,
+    learningLang,
     getRandomWords,
     generateMCQuestions,
     generateTFQuestions,
@@ -219,6 +290,10 @@ export function useVocabulary() {
     generateAiScrambleQuestions,
     generateMatchingPairs,
     generateSpeedQuestions,
+    generateMCQuestionsAi,
+    generateTFQuestionsAi,
+    generateSpeedQuestionsAi,
+    generateMatchingPairsAi,
     getWordInLang: (word: VocabWord, lang: string) => getWordInLang(word, lang),
   }
 }
