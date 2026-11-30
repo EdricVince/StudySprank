@@ -31,6 +31,7 @@ const TEACHER_ROUTES = {
     { path: 'students',   name: 'TeacherStudents',   component: () => import('@/pages/teacher/StudentsPage.vue') },
     { path: 'lessons',    name: 'TeacherLessons',    component: () => import('@/pages/teacher/LessonsPage.vue') },
     { path: 'vocabulary', name: 'TeacherVocabulary', component: () => import('@/pages/teacher/VocabularyPage.vue') },
+    { path: 'flashcards', name: 'TeacherFlashcards', component: () => import('@/pages/teacher/FlashcardsPage.vue') },
     { path: 'analytics',  name: 'TeacherAnalytics',  component: () => import('@/pages/teacher/AnalyticsPage.vue') },
 
     // Administration (admins only)

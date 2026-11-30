@@ -27,12 +27,16 @@ import type {
   GeneratedTestData,
   AssignmentData,
   ExamHistoryItem,
+  ExamFormat,
+  GeneratedExamView,
+  ExamResultView,
   ActivityItem,
 } from '@/types/content'
 
 import { API_BASE_URL } from '@/lib/apiBase'
 import type { ClassHub } from '@/types/class'
 import type { MyStatistics, StatPeriod } from '@/types/statistics'
+import type { AccountProfileData, AccountProfileUpdate, StudyPlanData } from '@/types/account'
 import type {
   LearningSessionData,
   LearningSessionPageData,
@@ -291,15 +295,23 @@ export const api = {
     apiRequest<unknown>(`/goals/custom/${id}`, { method: 'DELETE' }),
 
   // ── Entrance Exam (IELTS) ─────────────────────────────────────
-  generateExam: (data: { question_count?: number; variant?: number; paper_id?: number }): Promise<{ questions: any[]; time_limit: number; exam_type: string; variant: number; session_id: string; paper_id: number; theme: string }> =>
+  /** The shape of the mock test (parts, questions, minutes), so the screens never hard-code it. */
+  getExamFormat: (): Promise<ExamFormat> =>
+    apiRequest('/entrance-exam/format', { requiresAuth: false }),
+
+  generateExam: (data: { variant?: number; paper_id?: number }): Promise<GeneratedExamView> =>
     apiRequest('/entrance-exam/generate', { method: 'POST', body: JSON.stringify(data) }),
 
-  submitExam: (data: { answers: { question_id: number; selected?: number; written?: string }[]; session_id: string }): Promise<any> =>
+  submitExam: (data: {
+    answers: { question_id: number; selected?: number; written?: string }[]
+    session_id: string
+    language?: 'en' | 'vi' | 'zh'
+  }): Promise<ExamResultView> =>
     apiRequest('/entrance-exam/submit', { method: 'POST', body: JSON.stringify(data) }),
 
   getExamHistory: (): Promise<ExamHistoryItem[]> => apiRequest('/entrance-exam/history'),
 
-  getExamAttempt: (id: number): Promise<any> => apiRequest(`/entrance-exam/attempts/${id}`),
+  getExamAttempt: (id: number): Promise<ExamResultView> => apiRequest(`/entrance-exam/attempts/${id}`),
 
   // ── Schedule ──────────────────────────────────────────────────
   generateSchedule: (data: { current_level: string; target_exam: string; target_band?: string; weekly_hours: number; focus_areas?: string[] }): Promise<any> =>
@@ -466,6 +478,26 @@ export const api = {
     apiRequest(`/assignments/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteAssignment: (id: number): Promise<void> =>
     apiRequest(`/assignments/${id}`, { method: 'DELETE' }),
+
+  // ── The signed-in user's own profile card, settings, password, data export, deletion ──
+  getAccountProfile: (): Promise<AccountProfileData> => apiRequest('/account/profile'),
+  updateAccountProfile: (body: AccountProfileUpdate): Promise<AccountProfileData> =>
+    apiRequest('/account/profile', { method: 'PUT', body: JSON.stringify(body) }),
+  /** Returns a new token pair: every other device is signed out, this one stays signed in. */
+  changePassword: (currentPassword: string, newPassword: string): Promise<{ access_token: string; refresh_token: string }> =>
+    apiRequest('/account/password', {
+      method: 'PUT',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    }),
+  exportAccountData: (): Promise<Record<string, unknown>> => apiRequest('/account/export'),
+  deleteAccount: (password: string): Promise<null> =>
+    apiRequest('/account', { method: 'DELETE', body: JSON.stringify({ password }) }),
+
+  // ── AI study plans ──
+  getStudyPlans: (): Promise<StudyPlanData[]> => apiRequest('/study-plans'),
+  saveStudyPlan: (id: string, body: { name: string; form: Record<string, unknown>; plan: Record<string, unknown> }): Promise<StudyPlanData> =>
+    apiRequest(`/study-plans/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteStudyPlan: (id: string): Promise<void> => apiRequest(`/study-plans/${id}`, { method: 'DELETE' }),
 
   // ── The student's own learning statistics (week / month / year) ──
   getMyStatistics: (period: StatPeriod = 'week'): Promise<MyStatistics> =>

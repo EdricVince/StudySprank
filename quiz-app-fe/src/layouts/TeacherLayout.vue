@@ -231,6 +231,7 @@ import {
   Users,
   FileText,
   Languages,
+  Layers,
   GraduationCap,
   Menu,
   LogOut,
@@ -327,6 +328,7 @@ const mainGroups = computed<NavGroup[]>(() => {
       items: [
         navItem('/teacher/lessons', 'teacher.nav.lessons', GraduationCap),
         navItem('/teacher/vocabulary', 'teacher.nav.vocabulary', Languages),
+        navItem('/teacher/flashcards', 'teacher.nav.flashcards', Layers),
         navItem('/teacher/tests', 'teacher.nav.tests', FileText),
       ],
     },

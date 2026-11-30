@@ -57,8 +57,8 @@
         <p class="text-muted-foreground mt-1 text-base">{{ $t('flashcards.deckPage.learning') }}</p>
       </div>
       <div class="bg-card border-border rounded-2xl border p-5 lg:p-6">
-        <span class="text-foreground text-3xl font-bold lg:text-4xl">{{ deck?.is_public ? '🌐' : '🔒' }}</span>
-        <p class="text-muted-foreground mt-1 text-base">{{ deck?.is_public ? $t('flashcards.deckPage.public') : $t('flashcards.deckPage.private') }}</p>
+        <span class="text-foreground text-3xl font-bold lg:text-4xl">{{ deck?.class_id != null ? '🏫' : deck?.is_public ? '🌐' : '🔒' }}</span>
+        <p class="text-muted-foreground mt-1 text-base" data-test="deck-visibility">{{ deck?.class_id != null ? $t('flashcards.deckPage.classOnly') : deck?.is_public ? $t('flashcards.deckPage.public') : $t('flashcards.deckPage.private') }}</p>
       </div>
     </div>
 
@@ -176,7 +176,7 @@ import type { FlashcardDeckData } from '@/types/content'
 import { api, ApiError } from '@/utils/api'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth.store'
-import { cardsToCsv, isCsvFile, parseCardsCsv } from '@/utils/csv'
+import { MAX_CSV_CARDS, downloadCardsCsv, readCardsCsv } from '@/utils/csv'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -337,9 +337,12 @@ const deleteCard = async () => {
 }
 
 const importCards = async (file: File) => {
-  if (!isCsvFile(file)) return toast.error(t('flashcards.importModal.onlyCsv'))
-  const rows = parseCardsCsv(await file.text())
-  if (!rows.length) return toast.error(t('flashcards.importModal.noRows'))
+  const read = await readCardsCsv(file)
+  if ('error' in read) {
+    const key = { type: 'onlyCsv', empty: 'noRows', tooMany: 'tooMany' }[read.error]
+    return toast.error(t(`flashcards.importModal.${key}`, { max: MAX_CSV_CARDS }))
+  }
+  const rows = read.cards
   const now = Date.now()
   cards.value.unshift(...rows.map((r, i): FlashcardItem => ({ ...r, id: now + i, isFavorite: false, status: 'New' })))
   await persist()
@@ -347,12 +350,6 @@ const importCards = async (file: File) => {
 }
 
 const exportDeck = () => {
-  const blob = new Blob([cardsToCsv(cards.value)], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${deck.value?.title ?? 'deck'}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
+  downloadCardsCsv(deck.value?.title ?? 'deck', cards.value)
 }
 </script>

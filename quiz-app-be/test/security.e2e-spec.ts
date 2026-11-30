@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { randomUUID } from 'node:crypto';
 import { AppModule } from './../src/app.module';
 
 jest.setTimeout(60000);
@@ -858,6 +859,507 @@ describe('Security (e2e): auth, RBAC & class isolation', () => {
         },
       );
       expect(res.body.data.source).toBe('review');
+    });
+  });
+
+  describe('Account: profile, settings, password, export, deletion and study plans', () => {
+    const email = `e2e_acct_${ts}@test.com`;
+    const otherEmail = `e2e_acct2_${ts}@test.com`;
+    const NEW_PW = 'Another-Password-456!';
+    let token = '';
+    let refresh = '';
+    let userId = 0;
+    let otherToken = '';
+
+    const signIn = (mail: string, password: string) =>
+      request(http).post('/api/v1/auth/login').send({ email: mail, password });
+    const put = (path: string, body: object, tk = token) =>
+      request(http).put(path).set(auth(tk)).send(body);
+
+    beforeAll(async () => {
+      await register(email, ROLE_STUDENT);
+      await register(otherEmail, ROLE_STUDENT);
+      const a = await signIn(email, PW);
+      token = a.body.data.access_token;
+      refresh = a.body.data.refresh_token;
+      userId = a.body.data.user.id;
+      otherToken = (await signIn(otherEmail, PW)).body.data.access_token;
+    });
+
+    it('needs a signed-in user, and a new account has an empty profile', async () => {
+      await request(http).get('/api/v1/account/profile').expect(401);
+      const res = await request(http)
+        .get('/api/v1/account/profile')
+        .set(auth(token))
+        .expect(200);
+      expect(res.body.data).toMatchObject({
+        bio: '',
+        social_links: [],
+        preferences: {},
+      });
+      // the target band is no longer a setting: it is the result of the IELTS mock test
+      expect(res.body.data).not.toHaveProperty('target_band');
+    });
+
+    it('saves the profile card and settings, merging the settings section by section', async () => {
+      await put('/api/v1/account/profile', {
+        username: 'vinh',
+        phone: '0900 000 000',
+        title: 'Student',
+        location: 'Hanoi',
+        bio: 'Learning English',
+        social_links: [{ platform: 'GitHub', url: 'https://github.com/vinh' }],
+        preferences: { notifications: { email: false, reminderTime: '07:30' } },
+      }).expect(200);
+      await put('/api/v1/account/profile', {
+        preferences: {
+          study: { cardsPerDay: 40, studyMinutes: 25 },
+          privacy: { showStreak: false },
+        },
+      }).expect(200);
+
+      const res = await request(http)
+        .get('/api/v1/account/profile')
+        .set(auth(token))
+        .expect(200);
+      expect(res.body.data).toMatchObject({
+        username: 'vinh',
+        bio: 'Learning English',
+        social_links: [{ platform: 'GitHub', url: 'https://github.com/vinh' }],
+        preferences: {
+          notifications: { email: false, reminderTime: '07:30' },
+          study: { cardsPerDay: 40, studyMinutes: 25 },
+          privacy: { showStreak: false },
+        },
+      });
+    });
+
+    it('is stored in the database (user_profiles), one row for the account', async () => {
+      const rows = await dataSource.query<{ bio: string; preferences: any }[]>(
+        `SELECT bio, preferences FROM user_profiles WHERE user_id = $1`,
+        [userId],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].bio).toBe('Learning English');
+      expect(rows[0].preferences.study.cardsPerDay).toBe(40);
+    });
+
+    it('rejects unsafe or invalid values (400)', async () => {
+      const bad = (body: object) =>
+        put('/api/v1/account/profile', body).expect(400);
+      await bad({
+        social_links: [{ platform: 'x', url: 'javascript:alert(1)' }],
+      });
+      await bad({
+        social_links: Array.from({ length: 11 }, () => ({
+          platform: 'a',
+          url: 'https://a.io',
+        })),
+      });
+      await bad({ target_band: 7.5 }); // no longer a setting
+      await bad({ bio: 'x'.repeat(501) });
+      await bad({ preferences: { notifications: { reminderTime: '25:00' } } });
+      await bad({ preferences: { study: { cardsPerDay: 0 } } });
+      await bad({ user_id: 1 });
+    });
+
+    it('keeps each account’s profile separate', async () => {
+      const res = await request(http)
+        .get('/api/v1/account/profile')
+        .set(auth(otherToken))
+        .expect(200);
+      expect(res.body.data.bio).toBe('');
+    });
+
+    it('creates, lists, edits and deletes the student’s study plans; nobody else can touch them', async () => {
+      const id = randomUUID();
+      const body = {
+        name: 'IELTS 7.0 — B1',
+        form: { target_exam: 'IELTS' },
+        plan: { months_needed: 3, monthly_plan: [{ theme: 'x' }] },
+      };
+      await put(`/api/v1/study-plans/${id}`, body).expect(200);
+      await put(`/api/v1/study-plans/${id}`, {
+        ...body,
+        name: 'IELTS 7.0 — renamed',
+      }).expect(200);
+
+      const list = await request(http)
+        .get('/api/v1/study-plans')
+        .set(auth(token))
+        .expect(200);
+      expect(list.body.data).toHaveLength(1);
+      expect(list.body.data[0]).toMatchObject({
+        id,
+        name: 'IELTS 7.0 — renamed',
+      });
+      expect(list.body.data[0].plan.monthly_plan).toHaveLength(1);
+
+      const rows = await dataSource.query<{ name: string }[]>(
+        `SELECT name FROM study_plans WHERE id = $1`,
+        [id],
+      );
+      expect(rows).toEqual([{ name: 'IELTS 7.0 — renamed' }]);
+
+      await put(`/api/v1/study-plans/${id}`, body, otherToken).expect(409);
+      await request(http)
+        .delete(`/api/v1/study-plans/${id}`)
+        .set(auth(otherToken))
+        .expect(404);
+      const other = await request(http)
+        .get('/api/v1/study-plans')
+        .set(auth(otherToken))
+        .expect(200);
+      expect(other.body.data).toEqual([]);
+      await put('/api/v1/study-plans/not-a-uuid', body).expect(400);
+      await put(`/api/v1/study-plans/${randomUUID()}`, {
+        name: '',
+        form: {},
+        plan: {},
+      }).expect(400);
+
+      // one more stays, to prove it goes away with the account
+      await put(`/api/v1/study-plans/${randomUUID()}`, body).expect(200);
+      await request(http)
+        .delete(`/api/v1/study-plans/${id}`)
+        .set(auth(token))
+        .expect(204);
+      const after = await request(http)
+        .get('/api/v1/study-plans')
+        .set(auth(token))
+        .expect(200);
+      expect(after.body.data).toHaveLength(1);
+    });
+
+    it('exports everything held about the account, without the password hash', async () => {
+      await request(http)
+        .post('/api/v1/learning-sessions')
+        .set(auth(token))
+        .send({
+          kind: 'quiz',
+          mode_id: 'multiple-choice',
+          mode_name: 'Multiple Choice',
+          source: 'builtin',
+          title: 'Multiple Choice',
+          words: [{ term: 'door', meaning: 'cửa', is_correct: true }],
+        })
+        .expect(201);
+      const res = await request(http)
+        .get('/api/v1/account/export')
+        .set(auth(token))
+        .expect(200);
+      const d = res.body.data;
+      expect(d.account.email).toBe(email);
+      expect(d.profile.bio).toBe('Learning English');
+      expect(d.learningHistory[0].words[0].term).toBe('door');
+      expect(d.studyPlans).toHaveLength(1);
+      expect(JSON.stringify(d)).not.toMatch(/password|\$2[aby]\$/i);
+    });
+
+    it('changes the password: wrong or unchanged is a 400, then the old password and old sessions stop working', async () => {
+      const change = (current: string, next: string, tk = token) =>
+        put(
+          '/api/v1/account/password',
+          { current_password: current, new_password: next },
+          tk,
+        );
+      await change('not-the-password', NEW_PW).expect(400);
+      await change(PW, PW).expect(400);
+      await change(PW, 'short').expect(400);
+
+      const res = await change(PW, NEW_PW).expect(200);
+      expect(res.body.data.access_token).toBeTruthy();
+      expect(res.body.data.refresh_token).toBeTruthy();
+
+      await signIn(email, PW).expect(401);
+      await signIn(email, NEW_PW).expect(200);
+      await request(http)
+        .post('/api/v1/auth/refresh')
+        .send({ refresh_token: refresh })
+        .expect(401); // the old session
+      const next = await request(http)
+        .post('/api/v1/auth/refresh')
+        .send({ refresh_token: res.body.data.refresh_token })
+        .expect(200);
+      token = next.body.data.access_token;
+    });
+
+    it('deletes the account only with the right password; an administrator cannot delete theirs', async () => {
+      const del = (password: string, tk = token) =>
+        request(http)
+          .delete('/api/v1/account')
+          .set(auth(tk))
+          .send({ password });
+      await del('wrong').expect(400);
+      await signIn(email, NEW_PW).expect(200); // still there
+
+      await del(ADMIN_PASSWORD, adminToken).expect(403);
+
+      await del(NEW_PW).expect(200);
+      await signIn(email, NEW_PW).expect(401);
+      for (const table of [
+        'users',
+        'user_profiles',
+        'study_plans',
+        'learning_sessions',
+      ]) {
+        const col = table === 'users' ? 'id' : 'user_id';
+        const rows = await dataSource.query<{ n: number }[]>(
+          `SELECT COUNT(*)::int AS n FROM ${table} WHERE ${col} = $1`,
+          [userId],
+        );
+        expect(rows[0].n).toBe(0);
+      }
+      // the other account is untouched
+      await signIn(otherEmail, PW).expect(200);
+    });
+  });
+
+  describe('IELTS mock test: format, bands and history', () => {
+    const email = `e2e_ielts_${ts}@test.com`;
+    const otherEmail = `e2e_ielts2_${ts}@test.com`;
+    let token = '';
+    let otherToken = '';
+    let userId = 0;
+
+    const signIn = (mail: string) =>
+      request(http)
+        .post('/api/v1/auth/login')
+        .send({ email: mail, password: PW });
+
+    beforeAll(async () => {
+      await register(email, ROLE_STUDENT);
+      await register(otherEmail, ROLE_STUDENT);
+      const a = await signIn(email);
+      token = a.body.data.access_token;
+      userId = a.body.data.user.id;
+      otherToken = (await signIn(otherEmail)).body.data.access_token;
+    });
+
+    it('publishes the shape of the exam without signing in', async () => {
+      const res = await request(http)
+        .get('/api/v1/entrance-exam/format')
+        .expect(200);
+      expect(res.body.data).toEqual({
+        listening: { parts: 4, questions: 30, minutes: 30 },
+        reading: { passages: 3, questions: 30, minutes: 60 },
+        writing: { tasks: 2, minutes: 60 },
+        total_questions: 60,
+        total_minutes: 150,
+      });
+    });
+
+    it('needs a signed-in student to start, submit or list sittings', async () => {
+      await request(http).post('/api/v1/entrance-exam/generate').expect(401);
+      await request(http).post('/api/v1/entrance-exam/submit').expect(401);
+      await request(http).get('/api/v1/entrance-exam/history').expect(401);
+    });
+
+    it('does not start an exam without the AI key (503) and still accepts old clients’ question_count', async () => {
+      const ai = await request(http)
+        .get('/api/v1/entrance-exam/ai-status')
+        .expect(200);
+      if (ai.body.data.ai_enabled) return; // a real key is configured: generating would call the AI
+      await request(http)
+        .post('/api/v1/entrance-exam/generate')
+        .set(auth(token))
+        .send({ exam_type: 'ielts', question_count: 20 })
+        .expect(503);
+    });
+
+    it('lists a submitted sitting with its overall band, only for its owner', async () => {
+      const [paper] = await dataSource.query<{ id: number }[]>(
+        `INSERT INTO exam_papers (exam_type, theme, variant, time_limit, format, created_by)
+         VALUES ('ielts', 'Environment & Ecology', 1, 150, '[]', $1) RETURNING id`,
+        [userId],
+      );
+      const result = {
+        total: 60,
+        correct: 42,
+        score_percent: 70,
+        estimated_band: '6.5',
+        estimated_score: '70%',
+        level: 'B2 — Upper-Intermediate',
+        overall_band: 6.5,
+        breakdown: [],
+        recommendations: [],
+        weak_areas: [],
+      };
+      const [attempt] = await dataSource.query<{ id: number }[]>(
+        `INSERT INTO exam_attempts (paper_id, user_id, status, answers, result, score_percent, estimated_band, overall_band, submitted_at)
+         VALUES ($1, $2, 'submitted', '[]', $3, 70, '6.5', 6.5, now()) RETURNING id`,
+        [paper.id, userId, JSON.stringify(result)],
+      );
+
+      const mine = await request(http)
+        .get('/api/v1/entrance-exam/history')
+        .set(auth(token))
+        .expect(200);
+      expect(mine.body.data).toHaveLength(1);
+      expect(mine.body.data[0]).toMatchObject({
+        attempt_id: attempt.id,
+        overall_band: 6.5,
+        estimated_band: '6.5',
+        correct: 42,
+        total: 60,
+      });
+      const full = await request(http)
+        .get(`/api/v1/entrance-exam/attempts/${attempt.id}`)
+        .set(auth(token))
+        .expect(200);
+      expect(full.body.data.overall_band).toBe(6.5);
+
+      const other = await request(http)
+        .get('/api/v1/entrance-exam/history')
+        .set(auth(otherToken))
+        .expect(200);
+      expect(other.body.data).toEqual([]);
+      await request(http)
+        .get(`/api/v1/entrance-exam/attempts/${attempt.id}`)
+        .set(auth(otherToken))
+        .expect(404);
+    });
+
+    it('has the typed-answer and band columns the exam needs (built by the migrations)', async () => {
+      const cols = await dataSource.query<
+        { table_name: string; column_name: string }[]
+      >(
+        `SELECT table_name, column_name FROM information_schema.columns
+          WHERE (table_name = 'exam_questions' AND column_name IN ('instruction', 'accepted_answers'))
+             OR (table_name = 'exam_attempts' AND column_name = 'overall_band')
+             OR (table_name = 'user_profiles' AND column_name = 'target_band')`,
+      );
+      expect(
+        cols.map((c) => `${c.table_name}.${c.column_name}`).sort(),
+      ).toEqual([
+        'exam_attempts.overall_band',
+        'exam_questions.accepted_answers',
+        'exam_questions.instruction',
+      ]); // user_profiles.target_band is gone
+    });
+  });
+
+  describe('Flashcard library: public decks for everyone, private decks, class decks', () => {
+    const create = (token: string, body: object) =>
+      request(http).post('/api/v1/flashcard-decks').set(auth(token)).send(body);
+    const ids = async (token: string) =>
+      (
+        await request(http)
+          .get('/api/v1/flashcard-decks')
+          .set(auth(token))
+          .expect(200)
+      ).body.data.map((d: any) => d.id);
+    let studentPublic = 0;
+    let studentPrivate = 0;
+    let teacherPublic = 0;
+
+    it('a student can share a deck: every other student sees and can open it', async () => {
+      const res = await create(studentInToken, {
+        title: 'Shared by a student',
+        is_public: true,
+        cards: [{ term: 'apple', definition: 'quả táo' }],
+      }).expect(201);
+      studentPublic = res.body.data.id;
+      expect(res.body.data.is_public).toBe(true);
+      expect(res.body.data.class_id).toBeNull();
+
+      expect(await ids(studentOutToken)).toContain(studentPublic);
+      await request(http)
+        .get(`/api/v1/flashcard-decks/${studentPublic}`)
+        .set(auth(studentOutToken))
+        .expect(200);
+      expect(await ids(teacherToken)).toContain(studentPublic);
+    });
+
+    it('a private deck is seen by its owner only', async () => {
+      const res = await create(studentInToken, {
+        title: 'Only mine',
+        is_public: false,
+        cards: [{ term: 'secret', definition: 'bí mật' }],
+      }).expect(201);
+      studentPrivate = res.body.data.id;
+      expect(await ids(studentInToken)).toContain(studentPrivate);
+      expect(await ids(studentOutToken)).not.toContain(studentPrivate);
+      await request(http)
+        .get(`/api/v1/flashcard-decks/${studentPrivate}`)
+        .set(auth(studentOutToken))
+        .expect(403);
+    });
+
+    it('a teacher can publish a deck for all students (not tied to a class), and switch it to private', async () => {
+      const res = await create(teacherToken, {
+        title: 'Teacher public deck',
+        is_public: true,
+        cards: [
+          { term: 'ticket', definition: 'vé', example: 'A ticket, please.' },
+        ],
+      }).expect(201);
+      teacherPublic = res.body.data.id;
+      expect(res.body.data.class_id).toBeNull();
+      expect(await ids(studentOutToken)).toContain(teacherPublic);
+
+      await request(http)
+        .put(`/api/v1/flashcard-decks/${teacherPublic}`)
+        .set(auth(teacherToken))
+        .send({ is_public: false })
+        .expect(200);
+      expect(await ids(studentOutToken)).not.toContain(teacherPublic);
+    });
+
+    it('only the owner can change or delete a shared deck', async () => {
+      await request(http)
+        .put(`/api/v1/flashcard-decks/${studentPublic}`)
+        .set(auth(studentOutToken))
+        .send({ title: 'hijacked' })
+        .expect(403);
+      await request(http)
+        .delete(`/api/v1/flashcard-decks/${studentPublic}`)
+        .set(auth(studentOutToken))
+        .expect(403);
+    });
+
+    it('a deck made for a class is never public, even when asked to be', async () => {
+      const res = await create(teacherToken, {
+        title: 'Class only',
+        class_id: classId,
+        is_public: true,
+        cards: [{ term: 'x', definition: 'y' }],
+      }).expect(201);
+      expect(res.body.data.is_public).toBe(false);
+      expect(await ids(studentOutToken)).not.toContain(res.body.data.id);
+    });
+
+    it('refuses what a CSV file must not be able to put into a public deck (400)', async () => {
+      const bad = (cards: object[]) =>
+        create(studentInToken, { title: 'Bad', cards }).expect(400);
+      await bad([{ term: 'a', definition: 'b', image: 'javascript:alert(1)' }]);
+      await bad([{ term: 'a', definition: 'b', audio: 'file:///etc/passwd' }]);
+      await bad([{ term: '', definition: 'b' }]);
+      await bad([{ term: 'x'.repeat(301), definition: 'b' }]);
+      await bad([{ term: 'a', definition: 'b', isFavorite: true }]);
+      await bad(
+        Array.from({ length: 2001 }, () => ({ term: 'a', definition: 'b' })),
+      );
+      // a full-size CSV is fine
+      await create(studentInToken, {
+        title: 'Big',
+        is_public: false,
+        cards: Array.from({ length: 2000 }, (_, i) => ({
+          term: `w${i}`,
+          definition: 'm',
+        })),
+      }).expect(201);
+    });
+
+    it('is stored in the database', async () => {
+      const rows = await dataSource.query<
+        { is_public: boolean; owner_id: number; class_id: number | null }[]
+      >(
+        'SELECT is_public, owner_id, class_id FROM flashcard_decks WHERE id = ANY($1::int[]) ORDER BY id',
+        [[studentPublic, studentPrivate]],
+      );
+      expect(rows.map((r) => r.is_public)).toEqual([true, false]);
+      expect(rows.every((r) => r.class_id === null)).toBe(true);
     });
   });
 });
