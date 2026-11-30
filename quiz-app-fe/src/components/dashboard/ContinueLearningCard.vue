@@ -3,10 +3,10 @@
     <div class="mb-4 flex items-center justify-between lg:mb-5">
       <h2 class="text-foreground flex items-center gap-3 text-base font-semibold lg:text-lg">
         <PlayCircle class="text-primary h-5 w-5" />
-        Continue Learning
+        {{ $t('dashboard.continueLearning') }}
       </h2>
       <Button variant="ghost" size="sm" class="text-primary" @click="$emit('viewAll')">
-        View All
+        {{ $t('dashboard.viewAll') }}
         <ChevronRight class="ml-1 h-4 w-4" />
       </Button>
     </div>
@@ -50,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { PlayCircle, ChevronRight } from 'lucide-vue-next'
+import { PlayCircle, ChevronRight } from '@/components/icons'
 import Button from '@/components/ui/button/Button.vue'
 import Progress from '@/components/ui/progress/Progress.vue'
 import type { DashboardCourse } from '@/types/dashboard'
@@ -60,9 +60,7 @@ interface Props {
   isLoading?: boolean
 }
 
-withDefaults(defineProps<Props>(), {
-  isLoading: false,
-})
+withDefaults(defineProps<Props>(), { isLoading: false })
 
 defineEmits<{
   viewAll: []
@@ -72,38 +70,20 @@ defineEmits<{
 
 <style scoped>
 .skeleton {
-  background: linear-gradient(
-    90deg,
-    var(--muted) 25%,
-    var(--secondary) 50%,
-    var(--muted) 75%
-  );
+  background: linear-gradient(90deg, var(--muted) 25%, var(--secondary) 50%, var(--muted) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
-
 @keyframes shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
-
 .course-card {
   animation: fadeInUp 0.5s ease-out forwards;
   opacity: 0;
 }
-
 @keyframes fadeInUp {
-  from {
-    opacity: 0;
-    transform: translateY(15px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from { opacity: 0; transform: translateY(15px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 </style>

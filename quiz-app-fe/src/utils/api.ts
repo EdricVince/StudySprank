@@ -69,7 +69,7 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
     }
 
     if (response.status >= 200 && response.status < 300) {
-      return (responseData as ApiResponse<T>).data
+      return responseData ? (responseData as ApiResponse<T>).data : (undefined as T)
     }
 
     const errorData = responseData as ApiErrorResponse
@@ -138,6 +138,13 @@ export const api = {
       body: JSON.stringify({ email }),
     }),
 
+  confirmResetPassword: (token: string, newPassword: string): Promise<SuccessResponse> =>
+    apiRequest<SuccessResponse>('/auth/reset-password/confirm', {
+      method: 'POST',
+      requiresAuth: false,
+      body: JSON.stringify({ token, new_password: newPassword }),
+    }),
+
   refreshToken: (refreshToken: string): Promise<RefreshTokenResponseData> =>
     apiRequest<RefreshTokenResponseData>('/auth/refresh', {
       method: 'POST',
@@ -151,23 +158,6 @@ export const api = {
     apiRequest<UserProfileData>('/auth/me', { method: 'PUT', body: JSON.stringify(data) }),
 
   logout: (): Promise<SuccessResponse> => apiRequest<SuccessResponse>('/auth/logout', { method: 'POST' }),
-
-  // ── Quizzes ───────────────────────────────────────────────────
-  getQuizzes: (params?: Record<string, string | number>): Promise<unknown[]> => {
-    const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : ''
-    return apiRequest<unknown[]>(`/quizzes${q}`)
-  },
-
-  getQuiz: (id: string): Promise<unknown> => apiRequest<unknown>(`/quizzes/${id}`),
-
-  createQuiz: (data: unknown): Promise<unknown> =>
-    apiRequest<unknown>('/quizzes', { method: 'POST', body: JSON.stringify(data) }),
-
-  updateQuiz: (id: string, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/quizzes/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-
-  deleteQuiz: (id: string): Promise<SuccessResponse> =>
-    apiRequest<SuccessResponse>(`/quizzes/${id}`, { method: 'DELETE' }),
 
   // ── Classes ───────────────────────────────────────────────────
   getClasses: (): Promise<unknown[]> => apiRequest<unknown[]>('/classes'),
@@ -192,8 +182,13 @@ export const api = {
   joinClass: (classCode: string): Promise<unknown> =>
     apiRequest<unknown>('/classes/join', { method: 'POST', body: JSON.stringify({ class_code: classCode }) }),
 
+  getTeacherAnalytics: (): Promise<any> => apiRequest<any>('/classes/analytics'),
+
   // ── Videos ───────────────────────────────────────────────────
-  getClassVideos: (classId: number): Promise<unknown[]> => apiRequest<unknown[]>(`/classes/${classId}/videos`),
+  getVideos: (classId?: number): Promise<unknown[]> => {
+    const q = classId ? `?class_id=${classId}` : ''
+    return apiRequest<unknown[]>(`/videos${q}`)
+  },
 
   getVideo: (id: number): Promise<unknown> => apiRequest<unknown>(`/videos/${id}`),
 
@@ -201,48 +196,32 @@ export const api = {
     apiRequest<unknown>('/videos', { method: 'POST', body: JSON.stringify(data) }),
 
   updateVideo: (id: number, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/videos/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    apiRequest<unknown>(`/videos/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
 
-  deleteVideo: (id: number): Promise<SuccessResponse> =>
-    apiRequest<SuccessResponse>(`/videos/${id}`, { method: 'DELETE' }),
+  deleteVideo: (id: number): Promise<void> =>
+    apiRequest<void>(`/videos/${id}`, { method: 'DELETE' }),
 
-  // ── Tests ─────────────────────────────────────────────────────
-  getTests: (): Promise<unknown[]> => apiRequest<unknown[]>('/tests'),
+  // ── Live Quiz ─────────────────────────────────────────────────
+  createLiveSession: (data: { title: string; class_id?: number; questions?: unknown[] }): Promise<unknown> =>
+    apiRequest<unknown>('/live-quiz', { method: 'POST', body: JSON.stringify(data) }),
 
-  getTest: (id: number): Promise<unknown> => apiRequest<unknown>(`/tests/${id}`),
+  getMyLiveSessions: (): Promise<unknown[]> => apiRequest<unknown[]>('/live-quiz/my'),
 
-  createTest: (data: unknown): Promise<unknown> =>
-    apiRequest<unknown>('/tests', { method: 'POST', body: JSON.stringify(data) }),
+  joinLiveSession: (pin: string): Promise<unknown> => apiRequest<unknown>(`/live-quiz/join/${pin}`),
 
-  updateTest: (id: number, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/tests/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  getLiveSession: (id: number): Promise<unknown> => apiRequest<unknown>(`/live-quiz/${id}`),
 
-  deleteTest: (id: number): Promise<SuccessResponse> =>
-    apiRequest<SuccessResponse>(`/tests/${id}`, { method: 'DELETE' }),
+  updateLiveStatus: (id: number, status: string): Promise<unknown> =>
+    apiRequest<unknown>(`/live-quiz/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
 
-  addQuestion: (testId: number, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/tests/${testId}/questions`, { method: 'POST', body: JSON.stringify(data) }),
+  nextLiveQuestion: (id: number): Promise<unknown> =>
+    apiRequest<unknown>(`/live-quiz/${id}/next`, { method: 'PATCH' }),
 
-  updateQuestion: (id: number, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/questions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  updateLiveQuestions: (id: number, questions: unknown[]): Promise<unknown> =>
+    apiRequest<unknown>(`/live-quiz/${id}/questions`, { method: 'PATCH', body: JSON.stringify({ questions }) }),
 
-  deleteQuestion: (id: number): Promise<SuccessResponse> =>
-    apiRequest<SuccessResponse>(`/questions/${id}`, { method: 'DELETE' }),
-
-  assignTest: (testId: number, data: unknown): Promise<unknown> =>
-    apiRequest<unknown>(`/tests/${testId}/assign`, { method: 'POST', body: JSON.stringify(data) }),
-
-  getTestResults: (testId: number): Promise<unknown[]> => apiRequest<unknown[]>(`/tests/${testId}/results`),
-
-  // ── Student Tests ─────────────────────────────────────────────
-  getStudentTests: (): Promise<unknown[]> => apiRequest<unknown[]>('/student/tests'),
-
-  getStudentTest: (id: number): Promise<unknown> => apiRequest<unknown>(`/student/tests/${id}`),
-
-  submitTest: (testId: number, answers: Record<number, number | string>): Promise<unknown> =>
-    apiRequest<unknown>(`/student/tests/${testId}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }),
-
-  getStudentResults: (): Promise<unknown[]> => apiRequest<unknown[]>('/student/results'),
+  deleteLiveSession: (id: number): Promise<void> =>
+    apiRequest<void>(`/live-quiz/${id}`, { method: 'DELETE' }),
 
   // ── Progress ──────────────────────────────────────────────────
   getMyProgress: (): Promise<unknown> => apiRequest<unknown>('/progress/me'),
@@ -273,4 +252,78 @@ export const api = {
 
   deleteCustomGoal: (id: number): Promise<unknown> =>
     apiRequest<unknown>(`/goals/custom/${id}`, { method: 'DELETE' }),
+
+  // ── Entrance Exam ─────────────────────────────────────────────
+  generateExam: (data: { exam_type: 'ielts' | 'toeic' | 'toefl'; question_count?: number; variant?: number }): Promise<{ questions: any[]; time_limit: number; exam_type: string; variant: number; session_id: string }> =>
+    apiRequest('/entrance-exam/generate', { method: 'POST', body: JSON.stringify(data) }),
+
+  submitExam: (data: { exam_type: string; answers: { question_id: number; selected?: number; written?: string }[]; session_id: string }): Promise<any> =>
+    apiRequest('/entrance-exam/submit', { method: 'POST', body: JSON.stringify(data) }),
+
+  // ── Schedule ──────────────────────────────────────────────────
+  generateSchedule: (data: { current_level: string; target_exam: string; target_band?: string; weekly_hours: number; focus_areas?: string[] }): Promise<any> =>
+    apiRequest('/schedule/generate', { method: 'POST', body: JSON.stringify(data) }),
+  extendSchedule: (data: { current_level: string; target_exam: string; target_band?: string; weekly_hours: number; next_month_number: number; existing_themes: string[]; focus_areas?: string[] }): Promise<any> =>
+    apiRequest('/schedule/extend', { method: 'POST', body: JSON.stringify(data) }),
+
+  // ── Skills ───────────────────────────────────────────────────
+  getReadingPassage: (params?: { level?: string; type?: string; topic?: string }): Promise<any> => {
+    const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : ''
+    return apiRequest<any>(`/skills/reading/passage${q}`)
+  },
+
+  submitReadingAnswers: (data: { passage_id: string; answers: number[]; questions: { correct: number }[] }): Promise<any> =>
+    apiRequest<any>('/skills/reading/submit', { method: 'POST', body: JSON.stringify(data) }),
+
+  getListeningExercise: (params?: { level?: string; type?: string; topic?: string }): Promise<any> => {
+    const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : ''
+    return apiRequest<any>(`/skills/listening/exercise${q}`)
+  },
+
+  getWritingPrompt: (params?: { type?: string; level?: string }): Promise<any> => {
+    const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : ''
+    return apiRequest<any>(`/skills/writing/prompt${q}`)
+  },
+
+  submitWriting: (data: { prompt: string; essay: string; type: string; level?: string; time_taken_seconds: number }): Promise<any> =>
+    apiRequest<any>('/skills/writing/submit', { method: 'POST', body: JSON.stringify(data) }),
+
+  getSpeakingExercise: (level?: string): Promise<any> => {
+    const q = level ? `?level=${level}` : ''
+    return apiRequest<any>(`/skills/speaking/exercise${q}`)
+  },
+
+  evaluateSpeaking: (data: { target_text: string; spoken_transcript: string; level?: string }): Promise<any> =>
+    apiRequest<any>('/skills/speaking/evaluate', { method: 'POST', body: JSON.stringify(data) }),
+
+  getSpeakingPrompt: (level?: string): Promise<any> => {
+    const q = level ? `?level=${level}` : ''
+    return apiRequest<any>(`/skills/speaking/prompt${q}`)
+  },
+
+  // ── AI ────────────────────────────────────────────────────────
+  getWordOfTheDay: (): Promise<{
+    word: string
+    phonetic: string
+    partOfSpeech: string
+    definition: string
+    example: string
+    synonyms: string[]
+    difficulty: 'beginner' | 'intermediate' | 'advanced'
+    tip: string
+  }> => apiRequest('/ai/word-of-the-day'),
+
+  importScan: (body: { url?: string; text?: string; language?: string }): Promise<unknown> =>
+    apiRequest('/ai/import/scan', { method: 'POST', body: JSON.stringify(body) }),
+
+  // ── Lessons ───────────────────────────────────────────────────
+  getLessons: (): Promise<unknown> => apiRequest('/lessons'),
+  getLessonById: (id: number): Promise<unknown> => apiRequest(`/lessons/${id}`),
+  createLesson: (body: {
+    title: string; description?: string; category?: string; difficulty?: string
+    class_id?: number; content: unknown
+  }): Promise<unknown> =>
+    apiRequest('/lessons', { method: 'POST', body: JSON.stringify(body) }),
+  deleteLesson: (id: number): Promise<void> =>
+    apiRequest(`/lessons/${id}`, { method: 'DELETE' }),
 }

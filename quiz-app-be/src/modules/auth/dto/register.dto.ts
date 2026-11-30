@@ -1,4 +1,4 @@
-import { IsEmail, IsString, MinLength, IsOptional, IsInt, Min, Max } from 'class-validator';
+import { IsEmail, IsString, IsOptional, IsInt, MinLength } from 'class-validator';
 
 export class RegisterDto {
   @IsEmail()
@@ -8,10 +8,8 @@ export class RegisterDto {
   @MinLength(8)
   password: string;
 
-  @IsOptional()
   @IsInt()
-  @Min(1)
-  @Max(3)
+  @IsOptional()
   role_id?: number;
 }
 

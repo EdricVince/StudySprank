@@ -2,7 +2,7 @@
   <div class="bg-card border-border rounded-2xl border p-5 lg:p-6">
     <h2 class="text-foreground mb-4 flex items-center gap-3 text-base font-semibold lg:mb-5 lg:text-lg">
       <Gamepad2 class="text-primary h-5 w-5" />
-      Study Modes
+      {{ $t('dashboard.studyModes') }}
     </h2>
     <div class="space-y-3">
       <button
@@ -26,7 +26,7 @@
 </template>
 
 <script setup lang="ts">
-import { Gamepad2, ArrowRight } from 'lucide-vue-next'
+import { Gamepad2, ArrowRight } from '@/components/icons'
 import type { StudyMode } from '@/types/dashboard'
 
 interface Props {
