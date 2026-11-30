@@ -19,7 +19,7 @@
             </button>
           </div>
 
-          <form @submit.prevent="handleSubmit" class="space-y-5">
+          <form class="space-y-5" @submit.prevent="handleSubmit">
             <!-- Image Upload -->
             <div>
               <label class="text-foreground mb-2 block text-sm font-medium">Image (Optional)</label>
@@ -185,14 +185,9 @@ watch(
   { immediate: true }
 )
 
-const resetForm = () => {
-  form.value = {
-    term: '',
-    definition: '',
-    example: '',
-    image: '',
-    audio: '',
-  }
+// A hoisted function declaration: the immediate watcher above calls it during setup.
+function resetForm() {
+  form.value = { term: '', definition: '', example: '', image: '', audio: '' }
   imageUrl.value = ''
 }
 

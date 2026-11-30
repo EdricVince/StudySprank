@@ -69,7 +69,6 @@ const routes = [
       { path: 'courses',         name: 'Courses',        component: () => import('@/pages/student/MyCoursesPage.vue') },
       { path: 'courses/explore', name: 'ExploreCourses', component: () => import('@/pages/student/CourseExplorePage.vue') },
       { path: 'courses/:id',     name: 'CourseDetail',   component: () => import('@/pages/student/CourseDetailPage.vue') },
-      { path: 'courses/:courseId/lessons/:lessonId', name: 'Lesson', component: () => import('@/pages/student/LessonPage.vue') },
 
       // Flashcards
       { path: 'flashcards',                name: 'Flashcards',           component: () => import('@/pages/student/FlashcardsPage.vue') },
@@ -126,7 +125,7 @@ router.beforeEach((to, _from, next) => {
 
   // Admin portal guard
   if (to.meta.requiresAdminAuth) {
-    const key = localStorage.getItem('admin_key')
+    const key = sessionStorage.getItem('admin_key')
     if (!key) {
       next('/admin/login')
       return
@@ -138,7 +137,7 @@ router.beforeEach((to, _from, next) => {
   }
 
   // Redirect away from login if already authenticated
-  if (to.meta.isAdminLogin && localStorage.getItem('admin_key')) {
+  if (to.meta.isAdminLogin && sessionStorage.getItem('admin_key')) {
     next('/admin/dashboard')
     return
   }

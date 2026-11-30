@@ -19,7 +19,7 @@
     <!-- Dashboard error -->
     <div v-if="dashboardError" class="info-box info-box-red mb-6 flex items-center gap-3 text-sm text-red-400">
       <span>⚠</span> {{ dashboardError }}
-      <button @click="dashboardError = ''" class="ml-auto text-red-400/50 hover:text-red-400">✕</button>
+      <button class="ml-auto text-red-400/50 hover:text-red-400" @click="dashboardError = ''">✕</button>
     </div>
 
     <!-- Stats -->
@@ -267,9 +267,9 @@ const userName = computed(() => {
 
 const greeting = computed(() => {
   const h = new Date().getHours()
-  if (h < 12) return t('dashboard.greeting.morning', 'Good morning 👋')
-  if (h < 18) return t('dashboard.greeting.afternoon', 'Good afternoon 👋')
-  return t('dashboard.greeting.evening', 'Good evening 👋')
+  if (h < 12) return t('dashboard.greeting.morning')
+  if (h < 18) return t('dashboard.greeting.afternoon')
+  return t('dashboard.greeting.evening')
 })
 
 const CLASS_EMOJIS = ['📚', '🎓', '🌟', '💡', '🔬', '🎨', '📖', '🏆']

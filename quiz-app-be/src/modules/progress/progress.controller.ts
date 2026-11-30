@@ -27,7 +27,9 @@ export class ProgressController {
   constructor(private readonly progressService: ProgressService) {}
 
   @Get('me')
-  async getMyStats(@CurrentUser() user: CurrentUserData): Promise<ApiResponse<any>> {
+  async getMyStats(
+    @CurrentUser() user: CurrentUserData,
+  ): Promise<ApiResponse<any>> {
     const data = await this.progressService.getMyStats(user.id);
     return { code: HttpStatus.OK, message: 'Progress fetched', data };
   }
@@ -42,8 +44,20 @@ export class ProgressController {
     return { code: HttpStatus.OK, message: 'Activity logged', data };
   }
 
+  @Post('challenges/:id/claim')
+  @HttpCode(HttpStatus.OK)
+  async claimChallenge(
+    @CurrentUser() user: CurrentUserData,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<ApiResponse<any>> {
+    const data = await this.progressService.claimChallenge(user.id, id);
+    return { code: HttpStatus.OK, message: 'Challenge reward claimed', data };
+  }
+
   @Get('weekly')
-  async getWeeklyActivity(@CurrentUser() user: CurrentUserData): Promise<ApiResponse<any>> {
+  async getWeeklyActivity(
+    @CurrentUser() user: CurrentUserData,
+  ): Promise<ApiResponse<any>> {
     const data = await this.progressService.getWeeklyActivity(user.id);
     return { code: HttpStatus.OK, message: 'Weekly activity fetched', data };
   }
@@ -55,7 +69,9 @@ export class ProgressController {
   }
 
   @Get('lessons/completed')
-  async getCompletedLessons(@CurrentUser() user: CurrentUserData): Promise<ApiResponse<number[]>> {
+  async getCompletedLessons(
+    @CurrentUser() user: CurrentUserData,
+  ): Promise<ApiResponse<number[]>> {
     const data = await this.progressService.getCompletedLessonIds(user.id);
     return { code: HttpStatus.OK, message: 'Completed lessons fetched', data };
   }
